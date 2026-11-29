@@ -139,6 +139,12 @@ function Test-SessionDead {
 
 Write-Line "--- start-claude-rc ---"
 
+# Keep the collector health-check loop alive. Claude Code reaps idle background
+# shells when the machine is low on memory; on 2026-11-28/29 that killed the
+# watch loop twice and nothing said the collector had gone unwatched. The flag
+# must be in the environment when claude starts - setting it later has no effect.
+$env:CLAUDE_CODE_DISABLE_BG_SHELL_PRESSURE_REAP = "1"
+
 $claude = (Get-Command claude -ErrorAction SilentlyContinue).Source
 
 if (-not $claude) {
