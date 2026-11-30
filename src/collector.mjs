@@ -29,6 +29,7 @@ import { notifyContracts } from "./providers/contract-alert.mjs";
 import { notifyCloseBet } from "./providers/close-bet-alert.mjs";
 import { notifyEveningMaterial } from "./providers/evening-material-alert.mjs";
 import { notifyMorningThemes } from "./providers/morning-theme-alert.mjs";
+import { notifyUsThemes } from "./providers/us-theme-alert.mjs";
 import { notifyIntradayThemes } from "./providers/intraday-theme-alert.mjs";
 import { sampleKisNews } from "./providers/kis-news.mjs";
 import { runShadowTrades } from "./shadow/shadow-trades.mjs";
@@ -1984,6 +1985,9 @@ export function startMarketCollector(config) {
     // 07:35 한 통. 밤사이 테마 전체를 가리킨 기사를 테마별로(11/26 스페이스X → 우주주, 사용자 요청).
     notifyMorningThemes(config, { minute: seoulMinute(new Date()).minute, url: config.publicSiteUrl })
       .catch((error) => console.warn("collector: morning theme alert failed", error instanceof Error ? error.message : error));
+    // 07:20 한 통. 측정에서 살아남은 미국 테마 묶음이 어젯밤 크게 뛰었을 때만(2026-11-30 사용자 요청).
+    notifyUsThemes(config, { minute: seoulMinute(new Date()).minute, url: config.publicSiteUrl })
+      .catch((error) => console.warn("collector: us theme alert failed", error instanceof Error ? error.message : error));
     // 아침 06:20~07:00 한 번. 어제 일봉·유니버스 종가를 KIS 공식 값으로 되받습니다.
     // 07:00 채점이 그 종가를 쓰므로 그 전에 끝나게 창을 앞에 둡니다.
     startMorningCatchUp(config, seoulMinute(new Date()).minute);
