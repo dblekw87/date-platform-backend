@@ -47,7 +47,7 @@ export const newsApiQueries = ["stock market", "earnings", "semiconductor stocks
 const newsApiIntervalMs = 2 * 60 * 60_000;
 
 let lastNewsApiAt = 0;
-export const koreanRssQueries = ["국내 증시", "코스피 코스닥", "미국 증시", "반도체 주식", "AI 데이터센터 주식", "전력 설비 주식", "2차전지 주식", "바이오 제약 주식", "조선 방산 주식", "방산 수출 주식", "로봇 원전 주식", "우주 항공 주식", "수소 연료전지 주식", "재생에너지 태양광 풍력 주식", "정책 수혜주", "국내 공시 인수합병", "남북 경협주", "대북 정책 수혜주", "스테이블코인"];
+export const koreanRssQueries = ["국내 증시", "코스피 코스닥", "미국 증시", "반도체 주식", "AI 데이터센터 주식", "전력 설비 주식", "2차전지 주식", "바이오 제약 주식", "조선 방산 주식", "방산 수출 주식", "로봇 원전 주식", "우주 항공 주식", "수소 연료전지 주식", "재생에너지 태양광 풍력 주식", "정책 수혜주", "국내 공시 인수합병", "남북 경협주", "대북 정책 수혜주", "스테이블코인", "양자암호 양자내성암호 PQC", "해킹 개인정보 유출 보안"];
 
 const usCompanySearchNames = {
   AMD: "Advanced Micro Devices",
@@ -85,7 +85,9 @@ const themeSearchTerms = {
  * 송금·뱅크가 이 목록에 없었습니다. 스테이블코인은 국내 테마(헥토파이낸셜·다날 등)가 있는 말이라
  * 디지털자산·핀테크 낱말을 더합니다.
  */
-const marketRelevancePattern = /주식|증시|시장|코스피|코스닥|환율|금리|국채|선물|외국인|기관|거래량|거래대금|반도체|패키지기판|기판|2차전지|배터리|바이오|제약|항공우주|우주|위성|로켓|조선|방산|로봇|원전|mlcc|콘덴서|커패시터|광통신|광모듈|광부품|네트워크|자동차|은행|금융|증권|에너지|유가|가상자산|비트코인|스테이블코인|블록체인|가상화폐|암호화폐|디지털자산|핀테크|간편결제|해외송금|인터넷은행|토스뱅크|카카오뱅크|케이뱅크|전력|수소|연료전지|신재생|재생에너지|태양광|풍력|AI|데이터센터|인수|합병|매각|공시|실적|가이던스|정책|규제|남북|대북|경협|개성공단|금강산|종전선언|판문점|김정은|주가|주주|자사주|순매수|순매도|수급|공매도|배당|증자|상장|수혜주|관련주|테마주|목표주가|시가총액|시총|밸류업|개미|투자자|펀드|채권|회사채|메자닌|전환사채|관세|무역|수출|어닝|매출|영업이익|적자|흑자|증권가|애널리스트|리포트|반등|급등|급락|강세|약세|임상|항암|신약|stock|stocks|market|shares|nasdaq|nyse|dow|s&p|russell|futures|etf|fed|fomc|cpi|ppi|yield|treasury|rate|rates|inflation|dollar|currency|oil|crude|fuel|gold|energy|renewable|hydrogen|fuel cell|solar|wind|earnings|guidance|merger|acquisition|m&a|sale|sec|fda|semiconductor|chip|chips|battery|biotech|pharma|aerospace|space|satellite|rocket|launch|capacitor|optical|photonics|coherent|networking|bank|banks|brokerage|defense|shipbuilding|robot|nuclear|crypto|bitcoin|ai|data center|tariff|regulation|dividend|revenue|profit|buyback|analyst|valuation|ipo|price target/i;
+// 양자·암호·보안·해킹·유출 (2026-12-01): IT 섹션을 받으면서 넣었습니다. 11/30 양자보안
+// 급등 재료(EU PQC 의무화, 애플 PQC)와 해킹 연쇄 기사는 이 낱말들 말고는 시장 낱말이 없었습니다.
+const marketRelevancePattern = /양자|암호|보안|해킹|유출|랜섬|PQC|quantum|cyber|hack|breach|주식|증시|시장|코스피|코스닥|환율|금리|국채|선물|외국인|기관|거래량|거래대금|반도체|패키지기판|기판|2차전지|배터리|바이오|제약|항공우주|우주|위성|로켓|조선|방산|로봇|원전|mlcc|콘덴서|커패시터|광통신|광모듈|광부품|네트워크|자동차|은행|금융|증권|에너지|유가|가상자산|비트코인|스테이블코인|블록체인|가상화폐|암호화폐|디지털자산|핀테크|간편결제|해외송금|인터넷은행|토스뱅크|카카오뱅크|케이뱅크|전력|수소|연료전지|신재생|재생에너지|태양광|풍력|AI|데이터센터|인수|합병|매각|공시|실적|가이던스|정책|규제|남북|대북|경협|개성공단|금강산|종전선언|판문점|김정은|주가|주주|자사주|순매수|순매도|수급|공매도|배당|증자|상장|수혜주|관련주|테마주|목표주가|시가총액|시총|밸류업|개미|투자자|펀드|채권|회사채|메자닌|전환사채|관세|무역|수출|어닝|매출|영업이익|적자|흑자|증권가|애널리스트|리포트|반등|급등|급락|강세|약세|임상|항암|신약|stock|stocks|market|shares|nasdaq|nyse|dow|s&p|russell|futures|etf|fed|fomc|cpi|ppi|yield|treasury|rate|rates|inflation|dollar|currency|oil|crude|fuel|gold|energy|renewable|hydrogen|fuel cell|solar|wind|earnings|guidance|merger|acquisition|m&a|sale|sec|fda|semiconductor|chip|chips|battery|biotech|pharma|aerospace|space|satellite|rocket|launch|capacitor|optical|photonics|coherent|networking|bank|banks|brokerage|defense|shipbuilding|robot|nuclear|crypto|bitcoin|ai|data center|tariff|regulation|dividend|revenue|profit|buyback|analyst|valuation|ipo|price target/i;
 
 const state = createRuntimeState("market-board-news-state", () => ({
   events: [],
@@ -348,7 +350,20 @@ export const koreanPressFeeds = [
   // 거부합니다(2026-09-12 실측, curl은 통과). 공개 RSS라 평문으로 받아도 잃는 것이 없습니다.
   { label: "헤드라인", name: "이데일리", url: "http://rss.edaily.co.kr/stock_news.xml" },
   { label: "헤드라인", name: "인포스탁데일리", url: "https://www.infostockdaily.co.kr/rss/allArticle.xml" },
-  { label: "헤드라인", name: "마켓잉크", url: "https://www.market-ink.co.kr/rss/allArticle.xml" }
+  { label: "헤드라인", name: "마켓잉크", url: "https://www.market-ink.co.kr/rss/allArticle.xml" },
+  /*
+   * IT·산업 섹션 (2026-12-01).
+   *
+   * 검색어는 이미 움직이는 종목·테마 이름에서 나오므로, 국내 종목명이 없는 새 이야기는
+   * 종목이 오른 뒤에야 걸립니다. 11/30 EU 양자내성암호(PQC) 의무화 기사는 아이씨티케이
+   * 상한가 뒤인 09:37에 처음 들어왔고, 블로터 17:57 '애플, 맥 통신에도 PQC 방패'는 끝내
+   * 0건이었습니다. 섹션을 통째로 받으면 검색어와 무관하게 들어옵니다.
+   */
+  { label: "헤드라인", name: "블로터", url: "https://www.bloter.net/rss/allArticle.xml" },
+  { label: "헤드라인", name: "전자신문", url: "https://rss.etnews.com/03.xml" },
+  { label: "헤드라인", name: "ZDNet Korea", url: "https://feeds.feedburner.com/zdkorea" },
+  { label: "헤드라인", name: "연합뉴스", url: "https://www.yna.co.kr/rss/industry.xml" },
+  { label: "헤드라인", name: "한국경제", url: "https://www.hankyung.com/feed/it" }
 ];
 
 /*
