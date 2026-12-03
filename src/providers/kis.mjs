@@ -322,6 +322,48 @@ async function loadVolumeRank(config, token, venue) {
  */
 const fluctuationBoards = ["0001", "1001"];
 
+/**
+ * KRX 시간외 단일가 등락률 순위(16:00~18:00, 종가 ±10%).
+ *
+ * 2026-12-03 저녁 양자·보안주는 NXT가 아니라 이 책에서 움직였습니다(한컴위드 종가 대비 +10.2,
+ * 에스피소프트 +9.5). 응답 필드 이름은 장 밖(00시)에 물어 빈 목록만 받아 확인하지 못했으므로
+ * 여러 후보를 받아 두고, 호출한 쪽이 첫 행의 키를 로그에 남깁니다.
+ */
+export async function loadKrOvertimeRank(config) {
+  const token = await getAccessToken(config);
+  const pages = await Promise.all(fluctuationBoards.map(async (board) => {
+    const data = await kisFetchJson(kisUrl(config, "/uapi/domestic-stock/v1/ranking/overtime-fluctuation", {
+      FID_COND_MRKT_DIV_CODE: "J",
+      FID_COND_SCR_DIV_CODE: "20234",
+      FID_DIV_CLS_CODE: "2",
+      FID_INPUT_ISCD: board,
+      FID_INPUT_PRICE_1: "",
+      FID_INPUT_PRICE_2: "",
+      FID_INPUT_VOL_1: "",
+      FID_MRKT_CLS_CODE: "",
+      FID_TRGT_CLS_CODE: "",
+      FID_TRGT_EXLS_CLS_CODE: "",
+      FID_VOL_CNT: ""
+    }), { headers: kisHeaders(config, token, "FHPST02340000"), timeoutMs: 5000 }).catch(() => null);
+
+    return data?.rt_cd === "0" ? (data.output2 ?? data.output ?? []) : [];
+  }));
+  const pick = (item, keys) => keys.map((key) => parseNumeric(item[key])).find((value) => Number.isFinite(value) && value > 0);
+
+  return pages.flat().map((item) => {
+    const price = pick(item, ["ovtm_untp_prpr", "ovtm_prpr", "stck_prpr"]);
+    const volume = pick(item, ["ovtm_untp_vol", "ovtm_vol", "acml_vol"]) ?? 0;
+
+    return {
+      keys: Object.keys(item),
+      name: String(item.hts_kor_isnm ?? "").trim(),
+      price: price ?? 0,
+      symbol: String(item.stck_shrn_iscd ?? item.mksc_shrn_iscd ?? "").trim(),
+      turnover: pick(item, ["ovtm_untp_tr_pbmn", "ovtm_tr_pbmn"]) ?? (price ?? 0) * volume
+    };
+  });
+}
+
 /** 저녁 애프터 급등 알림(after-surge-alert.mjs)이 NXT 순위를 직접 묻습니다. */
 export async function loadKrFluctuationRank(config, venue) {
   return loadFluctuationRank(config, await getAccessToken(config), venue);

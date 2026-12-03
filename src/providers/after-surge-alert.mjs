@@ -1,6 +1,6 @@
 import { isEtfLike } from "./themes.mjs";
 import { loadAlertSent, markAlertSent } from "./alert-sent.mjs";
-import { loadKrFluctuationRank } from "./kis.mjs";
+import { loadKrFluctuationRank, loadKrOvertimeRank } from "./kis.mjs";
 import { notify, notifyConfigured } from "./notify.mjs";
 import { query } from "../db/client.mjs";
 import { sessionDate } from "./market-session.mjs";
@@ -25,9 +25,16 @@ const kind = "after_surge";
 const startMinute = 15 * 60 + 50;
 const stopMinute = 19 * 60 + 55;
 const intervalMs = 3 * 60_000;
-/* 종가 대비 이만큼 위, NXT 거래대금 이만큼 이상. 저녁 NXT는 얇아 몇억이면 순위 위로 옵니다. */
-const minRise = 8;
-const minTurnover = 300_000_000;
+/*
+ * 책마다 문턱이 다릅니다. NXT 애프터(15:40~20:00)는 종가 대비 상한이 없어 +8%·3억.
+ * KRX 시간외 단일가(16:00~18:00)는 종가 ±10%가 한계라 +5%·1억 -- 12/03 한컴위드 +10.2·
+ * 에스피소프트 +9.5가 이 책이었습니다(2026-12-04 추가).
+ */
+const books = {
+  krx: { closeMinute: 18 * 60 + 5, label: "KRX 시간외", minRise: 5, minTurnover: 100_000_000, openMinute: 16 * 60 },
+  nxt: { closeMinute: 19 * 60 + 55, label: "NXT 애프터", minRise: 8, minTurnover: 300_000_000, openMinute: 15 * 60 + 50 }
+};
+let keysLoggedOn = null;
 
 let running = false;
 let lastRunAt = 0;
@@ -44,9 +51,12 @@ export async function notifyAfterSurges(config, { minute, url } = {}) {
 
   try {
     const day = sessionDate("KR");
-    const surges = await loadAfterSurges(config, day);
+    const surges = await loadAfterSurges(config, day, minute);
     const sent = await loadAlertSent(config, kind, day);
     const fresh = surges.filter((row) => !sent.has(row.symbol));
+
+    // 조용한 날에도 돌고 있는지 보이게 한 줄 남깁니다(12/03 첫날 0건이라 돌았는지 알 수 없었음).
+    console.log(`collector: after surge check · ${surges.scanned ?? 0}종목 조회 · 후보 ${surges.length} · 새로 ${fresh.length}`);
 
     if (!fresh.length) return 0;
 
@@ -70,38 +80,66 @@ export async function notifyAfterSurges(config, { minute, url } = {}) {
   }
 }
 
-export async function loadAfterSurges(config, day) {
-  const ranked = await loadKrFluctuationRank(config, "NX");
-  const rows = ranked
-    .map((item) => ({
-      name: String(item.hts_kor_isnm ?? "").trim(),
-      price: Number(item.stck_prpr),
-      symbol: String(item.mksc_shrn_iscd ?? "").trim(),
-      turnover: Number(item.acml_tr_pbmn)
-    }))
-    .filter((row) => row.symbol && row.price > 0 && row.name && !isEtfLike(row.name));
+export async function loadAfterSurges(config, day, minute = startMinute) {
+  const rows = [];
 
-  if (!rows.length) return [];
+  if (minute >= books.nxt.openMinute && minute < books.nxt.closeMinute) {
+    const ranked = await loadKrFluctuationRank(config, "NX").catch(() => []);
 
-  // 순위의 등락률은 전일 종가 기준이라 쓰지 않고, 오늘 KRX 종가와 직접 견줍니다.
+    for (const item of ranked) {
+      rows.push({
+        book: "nxt",
+        name: String(item.hts_kor_isnm ?? "").trim(),
+        price: Number(item.stck_prpr),
+        symbol: String(item.mksc_shrn_iscd ?? "").trim(),
+        turnover: Number(item.acml_tr_pbmn)
+      });
+    }
+  }
+
+  if (minute >= books.krx.openMinute && minute < books.krx.closeMinute) {
+    const ranked = await loadKrOvertimeRank(config).catch(() => []);
+
+    if (ranked.length && keysLoggedOn !== day) {
+      keysLoggedOn = day;
+      console.log(`collector: KRX 시간외 순위 필드 · ${ranked[0].keys.join(",")}`);
+    }
+
+    for (const item of ranked) rows.push({ ...item, book: "krx" });
+  }
+
+  const usable = rows.filter((row) => row.symbol && row.price > 0 && row.name && !isEtfLike(row.name));
+
+  if (!usable.length) return Object.assign([], { scanned: 0 });
+
+  // 순위의 등락률은 전일 종가 기준이라 쓰지 않고, 오늘 KRX 종가와 직접 견줍니다. 잘못된 가격 필드를
+  // 읽어도(예: 종가 그대로) 종가 대비 0%가 되어 알림이 나가지 않습니다.
   const { rows: closes } = await query(config, `
     SELECT symbol, close_price::float8 AS close_price, change_rate::float8 AS close_rate, market_cap::float8 AS market_cap
-      FROM kr_daily_universe WHERE session_date = $1::date AND symbol = ANY($2)`, [day, rows.map((row) => row.symbol)]);
+      FROM kr_daily_universe WHERE session_date = $1::date AND symbol = ANY($2)`, [day, [...new Set(usable.map((row) => row.symbol))]]);
   const closeOf = new Map(closes.map((row) => [row.symbol, row]));
-  const surges = rows
-    .map((row) => {
-      const close = closeOf.get(row.symbol);
+  const best = new Map();
 
-      return close?.close_price > 0
-        ? { ...row, closeRate: close.close_rate, marketCap: close.market_cap, vsClose: (row.price / close.close_price - 1) * 100 }
-        : null;
-    })
-    .filter((row) => row && row.vsClose >= minRise && row.turnover >= minTurnover)
-    .sort((a, b) => b.vsClose - a.vsClose);
+  for (const row of usable) {
+    const close = closeOf.get(row.symbol);
+
+    if (!(close?.close_price > 0)) continue;
+
+    const rule = books[row.book];
+    const vsClose = (row.price / close.close_price - 1) * 100;
+
+    if (vsClose < rule.minRise || row.turnover < rule.minTurnover) continue;
+
+    const entry = { ...row, bookLabel: rule.label, closeRate: close.close_rate, marketCap: close.market_cap, vsClose };
+
+    if (!best.has(row.symbol) || best.get(row.symbol).vsClose < vsClose) best.set(row.symbol, entry);
+  }
+
+  const surges = [...best.values()].sort((a, b) => b.vsClose - a.vsClose);
 
   for (const row of surges) row.headlines = await loadTodayHeadlines(config, row.name, day);
 
-  return surges;
+  return Object.assign(surges, { scanned: usable.length });
 }
 
 async function loadTodayHeadlines(config, name, day) {
@@ -119,14 +157,14 @@ const eok = (value) => `${Math.round((value ?? 0) / 1e8).toLocaleString("ko-KR")
 const clock = (date) => new Date(date).toLocaleTimeString("ko-KR", { hour: "2-digit", hour12: false, minute: "2-digit", timeZone: "Asia/Seoul" });
 
 export function afterSurgeMessage(rows) {
-  const lines = [`[애프터 급등] ${clock(new Date())} · NXT 애프터에서 오늘 종가보다 크게 뛴 종목`, ""];
+  const lines = [`[애프터 급등] ${clock(new Date())} · 장 마감 뒤 오늘 종가보다 크게 뛴 종목`, ""];
 
   for (const row of rows) {
     const cap = row.marketCap ? ` · 시총 ${eok(row.marketCap)}` : "";
     const close = row.closeRate == null ? "" : ` · 종가 ${signed(row.closeRate)}%`;
 
     lines.push(`${row.name} ${row.symbol}${cap}${close}`);
-    lines.push(`   애프터 종가 대비 ${signed(row.vsClose)}% · NXT 거래 ${eok(row.turnover)}`);
+    lines.push(`   ${row.bookLabel ?? "NXT 애프터"} 종가 대비 ${signed(row.vsClose)}% · 거래 ${eok(row.turnover)}`);
 
     if (row.headlines.length) {
       for (const item of row.headlines) lines.push(`   ${clock(item.published_at)} ${String(item.headline).slice(0, 70)}`);
