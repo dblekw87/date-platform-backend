@@ -5,6 +5,7 @@ import { query } from "../db/client.mjs";
 import { sessionDate } from "./market-session.mjs";
 import { sessionsAsOf, upcomingWindow } from "./overnight-window.mjs";
 import { themeHits } from "./theme-spread.mjs";
+import { usThemeBaskets, usThemeSurvivors } from "./us-theme-baskets.mjs";
 
 /**
  * 07:35 아침 테마 재료: 밤사이 기사 중 **테마 전체를 가리키는 것**을 테마별로 묶어 한 통.
@@ -54,7 +55,8 @@ export async function notifyMorningThemes(config, { minute, url } = {}) {
     if ((await loadAlertSent(config, kind, today)).has("done")) return 0;
 
     const window = upcomingWindow(await sessionsAsOf(config));
-    const themes = await loadMorningThemes(config, { from: window.from, previous: window.previous, to: new Date() });
+    const usThemes = await loadUsThemeEvents(config, today).catch(() => []);
+    const themes = await loadMorningThemes(config, { from: window.from, previous: window.previous, to: new Date(), usThemes });
     const carried = await loadYesterdayIntradayThemes(config, window.previous).catch(() => []);
 
     if (!themes.length && !carried.length) {
@@ -81,8 +83,33 @@ export async function notifyMorningThemes(config, { minute, url } = {}) {
 }
 
 const dayMs = 86_400_000;
+const eventLimit = 3;
 
-export async function loadMorningThemes(config, { from, previous, to }) {
+/** '양자암호/양자컴퓨팅' → [양자암호, 양자컴퓨팅], '스테이블코인' → [스테이블코인]. 괄호 속 설명은 뺍니다. */
+function themeNameTokens(theme) {
+  // 두 글자 이름(안전·재난)은 아무 제목에나 걸려 뺍니다.
+  const own = theme.replace(/\([^)]*\)/g, "").split(/[/·,]/).map((token) => token.trim()).filter((token) => token.length >= 3);
+
+  return [...own, ...(themeAliases[theme] ?? [])];
+}
+// 정책·규제·정부·의회·당국 발표를 가리키는 낱말. 회사 개별 소식(실적·수주)은 일부러 뺐습니다 —
+// 그런 건 테마 전체가 아니라 종목 재료라 아래 기준선 순위에서 이미 다룹니다.
+// '발표'·'규제'는 뺐습니다: 첫 시험(12/03 07:35 재현)에서 '실적 발표'·'대형마트 규제'로
+// 밸류업(…계획 발표)·日 수출 규제 테마가 걸려 스테이블코인을 밀어냈습니다.
+const eventPattern = /공청회|국회|법안|입법|자산법|기본법|여야|의무화|권고|인가제|허가|승인|정부|당국|금융위|백악관|의회|행정명령|EU|NSA|FDA|FCC/;
+
+/*
+ * 법·정책 기사가 테마 이름 대신 쓰는 말. 12/03 스테이블코인 기사 24건 중 '스테이블코인'과 사건 낱말이
+ * 같이 든 제목은 1건이었고 나머지는 '디지털자산(기본)법 공방'이라고만 썼습니다.
+ */
+const themeAliases = {
+  "STO(토큰증권 발행)": ["토큰증권"],
+  "가상화폐(비트코인 등)": ["가상자산", "디지털자산"],
+  "스테이블코인": ["디지털자산", "원화 코인", "원화코인"],
+  "양자암호/양자컴퓨팅": ["양자내성", "PQC"]
+};
+
+export async function loadMorningThemes(config, { from, previous, to, usThemes = [] }) {
   const baselineFrom = new Date(from.getTime() - baselineNights * dayMs);
   const { rows: articles } = await query(config, `
     SELECT published_at, headline FROM market_news_items
@@ -99,6 +126,7 @@ export async function loadMorningThemes(config, { from, previous, to }) {
   const themeNames = themeRows.map((row) => row.theme_name);
   const seen = new Set();
   const tonight = new Map();
+  const tonightAll = [];
   const baseline = new Map();
 
   for (const article of articles) {
@@ -115,9 +143,12 @@ export async function loadMorningThemes(config, { from, previous, to }) {
     // 테마는 기준선이 걸러 냅니다.
     const best = scored;
 
-    if (!best.length) continue;
-
     const at = new Date(article.published_at);
+
+    // 사건 테마는 사전에 안 걸린 제목('디지털자산법 공방')도 봐야 하므로 거르기 전에 모읍니다.
+    if (at >= from) tonightAll.push({ at, headline: article.headline });
+
+    if (!best.length) continue;
 
     for (const { theme } of best) {
       // 오늘 밤 창이 아니면 며칠 전 같은 시간대(15:40~지금 시각)에 든 것만 기준선으로 셉니다.
@@ -134,7 +165,7 @@ export async function loadMorningThemes(config, { from, previous, to }) {
     }
   }
 
-  const ranked = [...tonight.entries()]
+  const scoredAll = [...tonight.entries()]
     /* 평소 대비 몇 배인가. 더하기 2는 평소 0건인 테마가 기사 두 건으로 맨 위에 오르지 않게 하는 완충입니다. */
     .map(([theme, items]) => {
       const usual = (baseline.get(theme) ?? 0) / baselineNights;
@@ -144,12 +175,53 @@ export async function loadMorningThemes(config, { from, previous, to }) {
       /* 배수만 보면 기사 몇 건짜리 낱말 우연(마이크로 LED → 마이크로바이옴)이 위로 옵니다.
          건수 × 배수로 세우고 바닥을 둡니다(11/26 시험: 스페이스X 30건×2.4, 우주태양광 27×1.7). */
       return { items, rise, score: items.length * rise, theme };
-    })
+    });
+  const ranked = scoredAll
     .filter((item) => item.items.length >= 5 && item.rise >= 1 && item.score >= 20)
     .sort((a, b) => b.score - a.score)
     .slice(0, themeLimit);
+  const rankedThemes = new Set(ranked.map((item) => item.theme));
 
-  if (!ranked.length) return [];
+  /*
+   * 사건이 붙은 테마는 평소 대비로 거르지 않습니다 (2026-12-03).
+   *
+   * 기준선은 매일 나오는 반도체·2차전지가 늘 맨 위를 차지하지 않게 하려는 것인데, 며칠째 이어지면서
+   * 오늘 새 사건이 붙은 테마까지 같이 눌렀습니다. 12/03 아침 양자암호(새벽 美 NSA '양자내성암호
+   * 즉시 전환' 권고)와 스테이블코인(당일 국회 디지털자산기본법 공청회)은 지난 5일 내내 기사가 많아
+   * '늘어난 양'이 작았고, 07:35 알림은 수자원·SNS를 보냈습니다. 그날 국내는 양자(엑스게이트 +12.8%)와
+   * 스테이블코인(코나아이 상한가)이 움직였습니다.
+   *
+   * 그래서 정책·규제·발표를 가리키는 제목이 있는 테마를 따로 최대 두 개 올리고, 07:20 美 테마 알림이
+   * 걸린 짝의 국내 테마도 같이 올립니다. 순위는 사건 제목 수, 다음 기사 수입니다.
+   */
+  const events = themeNames
+    // 테마 이름 자체에 사건 낱말이 든 테마(…계획 발표 등)는 제목의 그 낱말로 걸린 것이라 뺍니다.
+    .filter((theme) => !rankedThemes.has(theme) && !eventPattern.test(theme))
+    .map((theme) => {
+      // 사전 매칭(themeHits)이 아니라 테마 이름·별칭이 제목에 그대로 든 사건 기사만 셉니다. 사전 매칭은
+      // 낱말 일부로도 걸려 '시스템'으로 냉각시스템, 예산 기사로 폐기물처리가 올라왔고(12/03 재현),
+      // 반대로 '디지털자산법 공방'처럼 테마 이름 없이 쓴 스테이블코인 기사는 못 잡았습니다.
+      const tokens = themeNameTokens(theme);
+      const eventItems = tokens.length
+        ? tonightAll.filter((article) => eventPattern.test(article.headline) && tokens.some((token) => article.headline.includes(token)))
+        : [];
+      const usual = (baseline.get(theme) ?? 0) / baselineNights;
+
+      /* 사건 제목 수를 평소 기사량으로도 나눠 같은 건수끼리 순서를 정합니다. 그냥 세면 기사가 원래
+         하루 90건인 데이터센터가 '인허가' 두 건으로 늘 이깁니다. */
+      return { eventItems, eventScore: eventItems.length / (usual + 2), items: tonight.get(theme) ?? [], theme };
+    })
+    .filter((item) => item.eventItems.length >= 1)
+    .sort((a, b) => b.eventItems.length - a.eventItems.length || b.eventScore - a.eventScore)
+    // 같은 사건 기사로 걸린 쌍둥이 테마(전기차 / 전기차(충전소))는 하나만 둡니다.
+    .filter((item, index, list) => list.findIndex((other) => other.eventItems[0]?.headline === item.eventItems[0]?.headline) === index)
+    .slice(0, eventLimit);
+  const usExtra = usThemes
+    .filter((entry) => !rankedThemes.has(entry.theme) && !events.some((item) => item.theme === entry.theme))
+    .map((entry) => ({ eventItems: [], items: tonight.get(entry.theme) ?? [], theme: entry.theme, usReason: entry.reason }));
+  const picked = [...ranked, ...events.map((item) => ({ ...item, event: true })), ...usExtra.map((item) => ({ ...item, event: true }))];
+
+  if (!picked.length) return [];
 
   const { rows: members } = await query(config, `
     SELECT m.theme_name, u.name, u.turnover::float8 AS turnover, u.change_rate::float8 AS change_rate
@@ -157,13 +229,30 @@ export async function loadMorningThemes(config, { from, previous, to }) {
       JOIN kr_daily_universe u ON u.symbol = m.symbol
        AND u.session_date = (SELECT max(session_date) FROM kr_daily_universe WHERE session_date <= $2::date)
      WHERE m.theme_name = ANY($1) AND coalesce(u.trade_halted, false) = false
-     ORDER BY u.turnover DESC NULLS LAST`, [ranked.map((item) => item.theme), previous]);
+     ORDER BY u.turnover DESC NULLS LAST`, [picked.map((item) => item.theme), previous]);
 
-  return ranked.map((item) => ({
+  return picked.map((item) => ({
     ...item,
     baseline: (baseline.get(item.theme) ?? 0) / baselineNights,
     members: members.filter((row) => row.theme_name === item.theme).slice(0, memberLimit)
   }));
+}
+
+/*
+ * 07:20 美 테마 전이 알림(us-theme-alert)이 오늘 걸렸으면 짝지은 국내 테마. 그 알림은
+ * alert_sent 메모에 '양자 +12.4'처럼 묶음 이름을 남기므로 이름으로 짝을 찾습니다.
+ */
+export async function loadUsThemeEvents(config, day) {
+  const sent = await loadAlertSent(config, "us_theme", day);
+  const note = [...sent.values()].map((row) => row.note ?? "").join(" ");
+
+  if (!note || note.includes("방아쇠 없음")) return [];
+
+  return usThemeBaskets
+    .filter((basket) => note.includes(basket.label))
+    .flatMap((basket) => usThemeSurvivors
+      .filter((survivor) => survivor.basket === basket.id)
+      .map((survivor) => ({ reason: `美 ${basket.label} 묶음 방아쇠`, theme: survivor.theme })));
 }
 
 const clock = (date) => date.toLocaleTimeString("ko-KR", { hour: "2-digit", hour12: false, minute: "2-digit", timeZone: "Asia/Seoul" });
@@ -211,9 +300,20 @@ export function morningThemeMessage(day, themes, carried = []) {
   const lines = [`[아침 테마 재료] ${Number(day.slice(5, 7))}/${Number(day.slice(8, 10))}(${weekday}) · 밤사이 테마 전체를 가리킨 기사`, ""];
 
   themes.forEach((item, index) => {
-    lines.push(`${index + 1}. ${item.theme} — 기사 ${item.items.length}건(평소 ${item.baseline.toFixed(1)}) · 첫 ${clock(item.items[0].at)}`);
+    if (item.event) {
+      // 며칠째 이어져 평소 대비로는 안 뜨지만 오늘 새 사건이 붙은 테마(12/03 양자·스테이블코인).
+      const reason = item.usReason ? ` · ${item.usReason}` : "";
 
-    for (const article of item.items.slice(-2)) lines.push(`   ${clock(article.at)} ${article.headline.slice(0, 70)}`);
+      lines.push(`${index + 1}. ⚡ ${item.theme} — 사건 붙은 테마 · 기사 ${item.items.length}건(평소 ${item.baseline.toFixed(1)})${reason}`);
+
+      for (const article of (item.eventItems?.length ? item.eventItems : item.items).slice(-2)) {
+        lines.push(`   ${clock(article.at)} ${article.headline.slice(0, 70)}`);
+      }
+    } else {
+      lines.push(`${index + 1}. ${item.theme} — 기사 ${item.items.length}건(평소 ${item.baseline.toFixed(1)}) · 첫 ${clock(item.items[0].at)}`);
+
+      for (const article of item.items.slice(-2)) lines.push(`   ${clock(article.at)} ${article.headline.slice(0, 70)}`);
+    }
 
     if (item.members.length) {
       lines.push(`   종목(어제 거래대금 순): ${item.members.map((row) => `${row.name} ${row.change_rate >= 0 ? "+" : ""}${Number(row.change_rate).toFixed(1)}%`).join(" · ")}`);
