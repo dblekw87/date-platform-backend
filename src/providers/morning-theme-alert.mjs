@@ -2,7 +2,7 @@ import { customThemeGroups } from "./custom-theme-groups.mjs";
 import { loadAlertSent, markAlertSent } from "./alert-sent.mjs";
 import { notify, notifyConfigured } from "./notify.mjs";
 import { query } from "../db/client.mjs";
-import { sessionDate } from "./market-session.mjs";
+import { seoulMinuteNow, sessionDate } from "./market-session.mjs";
 import { sessionsAsOf, upcomingWindow } from "./overnight-window.mjs";
 import { themeHits } from "./theme-spread.mjs";
 import { usThemeBaskets, usThemeSurvivors } from "./us-theme-baskets.mjs";
@@ -338,4 +338,41 @@ export function morningThemeMessage(day, themes, carried = []) {
   lines.push("네이버 테마 사전과 기사 제목을 맞춘 것입니다(이름 추정 아님). 사라는 알림이 아니고, 성적은 아직 재 본 적이 없습니다.");
 
   return lines.join("\n");
+}
+
+/*
+ * 밤사이 테마 재료를 스냅샷(board.json)에 싣습니다 (2026-12-03).
+ *
+ * 07:30 클라우드 아침 시황은 DB를 못 보고 스냅샷만 읽습니다. 사용자(12/03): "스테이블 코인뿐만 아니라
+ * 다른 테마들에 대한 이슈들도 잘 떠서 분석해서 시황으로 내보내줘야돼." 07:35 알림이 고르는 것과 같은
+ * 목록(평소보다 기사가 늘어난 테마 + ⚡ 사건 붙은 테마 + 美 테마 방아쇠 짝)을 넘겨, 시황이 테마마다
+ * 기사 제목과 종목을 보고 이야기를 쓰게 합니다. 스냅샷이 10분마다 만들어지므로 9분 캐시.
+ */
+let boardCache = { at: 0, value: [] };
+
+export async function loadMorningThemeBoard(config) {
+  const now = new Date();
+  const minute = seoulMinuteNow(now);
+  // 한 번에 20초쯤 걸립니다(6일치 기사 × 테마 사전). 아침 시황 직전에만 자주 갱신합니다.
+  const maxAge = minute >= 6 * 60 + 30 && minute < 7 * 60 + 40 ? 9 * 60_000 : 30 * 60_000;
+
+  if (Date.now() - boardCache.at < maxAge) return boardCache.value;
+
+  const window = upcomingWindow(await sessionsAsOf(config, now), now);
+  const usThemes = await loadUsThemeEvents(config, sessionDate("KR", now)).catch(() => []);
+  const themes = await loadMorningThemes(config, { from: window.from, previous: window.previous, to: now, usThemes });
+  const value = themes.map((item) => ({
+    articles: item.items.length,
+    event: Boolean(item.event),
+    headlines: (item.eventItems?.length ? item.eventItems : item.items).slice(-3)
+      .map((article) => ({ at: article.at.toISOString(), headline: article.headline.slice(0, 120) })),
+    members: item.members.map((row) => ({ changeRate: Number(row.change_rate), name: row.name })),
+    theme: item.theme,
+    usReason: item.usReason ?? null,
+    usual: Number(item.baseline.toFixed(1))
+  }));
+
+  boardCache = { at: Date.now(), value };
+
+  return value;
 }
