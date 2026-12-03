@@ -30,6 +30,13 @@ const recapPattern = /급등|급락|상한가|하한가|폭등|폭락|껑충|훈
  * 낱말이 없어 후보에 안 올랐습니다. 배당 낱말은 "배당 계획·확대·특별배당·주주환원"
  * 처럼 **결정을 말하는 꼴**만 받습니다 -- "배당주 관심", "배당락"은 재료가 아닙니다.
  */
+/*
+ * 소유권이 바뀌는 낱말(2026-12-03 추가). 상한가 감사에서 장 전 기사가 있었는데 이 낱말이 없어 빠진
+ * 사례(에스텍·케이지에이·노을)가 나왔고, 10/02~12/03 기사 붙은 12,237쌍 대조로 이 묶음 64쌍은
+ * 다음날 상한가 16%(대조 1%)·시가 갭 중앙 +1.5~2.2였습니다. 공개매수(갭 +0.09)와
+ * 흑자전환·기술이전(103쌍, 갭 0)은 잡음이라 넣지 않았습니다.
+ */
+const ownershipPattern = /경영권\s*(인수|매각|양수|확보|변경)|최대주주\s*(변경|등극|합류)|새\s*최대주주|매물로|(주식|지분).{0,15}양수|영업\s*양[도수]/;
 const materialPattern = /수주|공급계약|계약\s*체결|납품|낙찰|선정|출자|지분\s*(취득|인수)|타법인|인수|합병|주식\s*교환|자회사\s*편입|MOU|업무\s*협약|얼라이언스|출범|공동\s*개발|기공식|착공|준공|증설|양산|가동|신제품|출시|특허|승인|허가|임상|수출|진출|투자\s*유치|무상증자|자사주\s*(매입|소각|취득)|주식\s*소각|소각\s*(결정|예고)|특별배당|배당\s*(계획|확대|결정|정책)|주주환원|액면|병합|분할/;
 
 /*
@@ -141,6 +148,8 @@ export function classifyHeadline(headline) {
   if (!text) return null;
   if (recapPattern.test(text)) return "recap";
   if (dilutionPattern.test(text)) return /제3자배정/.test(text) ? "material" : "dilution";
+  // '매물로'·'최대주주 변경'은 '기대'·'관측'과 같이 나와도 사실 보도인 경우가 많아 추측 낱말보다 먼저 봅니다.
+  if (ownershipPattern.test(text)) return "material";
   if (speculativePattern.test(text)) return null;
   if (materialPattern.test(text)) return "material";
 
@@ -173,7 +182,14 @@ export function classifyDisclosure(reportName, title) {
    */
   if (/해지|취소|철회|중단|미이행/.test(text)) return null;
 
-  if (/불성실공시법인지정|관리종목|상장폐지|거래정지|횡령|배임|감사의견/.test(text)) return "bad";
+  /*
+   * '거래정지'는 "매매거래정지및정지해제"에도 들어 있습니다. 합병·분할로 잠깐 멈췄다 푸는
+   * 절차 공시인데 악재로 읽혀, 같이 온 호재를 막았습니다(2026-11-02 샘표·샘표식품 회사합병결정
+   * → 다음날 상한가, 12/03 상한가 감사). 해제 공시는 지우고 봅니다.
+   */
+  const badText = text.replace(/매매거래정지및정지해제|거래정지\s*해제|정지해제/g, "");
+
+  if (/불성실공시법인지정|관리종목|상장폐지|거래정지|횡령|배임|감사의견/.test(badText)) return "bad";
 
   if (/전환사채권발행결정|신주인수권부사채|교환사채/.test(text)) return "dilution";
 
@@ -190,7 +206,8 @@ export function classifyDisclosure(reportName, title) {
   if (/최대주주변경을수반하는주식양수도계약/.test(name)) return "good";
 
   if (/단일판매ㆍ공급계약체결|단일판매.공급계약|공급계약/.test(text)) return "good";
-  if (/타법인주식및출자증권취득결정|회사합병결정|주식교환|영업양수/.test(text)) return "good";
+  // 영업양도도 호재로 봅니다: 12/01 젬백스 3,200억 영업양도결정 → 상한가인데 목록에 없었습니다.
+  if (/타법인주식및출자증권취득결정|회사합병결정|주식교환|영업양수|영업양도결정/.test(text)) return "good";
   if (/자기주식취득|자기주식\s*신탁/.test(text)) return "good";
 
   /*

@@ -97,7 +97,11 @@ export async function collectCandidates(config, window) {
    * 인수가 후보에서 빠질 뻔했습니다. 그 경우만 되돌립니다.
    */
   for (const entry of candidates.values()) {
-    const ownerChange = entry.good.some((row) => /최대주주변경을수반하는주식양수도계약/.test(row.report_name ?? ""));
+    /* 12/03 넓힘: 같은 창 기사 제목에 '제3자배정'·'경영권'이 있거나 경영권 변경 계약 공시가 있어도
+       새 주인 앞 증자로 봅니다(11/13 바이브컴퍼니·10/23 노을·11/20 타임X AI가 희석으로 막혔음).
+       대조 50건: 다음날 상한가 10%·갭업 54%(전체 46%). */
+    const ownerChange = entry.good.some((row) => /최대주주변경을수반하는주식양수도계약|경영권변경/.test(`${row.report_name ?? ""} ${row.title ?? ""}`))
+      || entry.material.some((row) => /제3자배정|경영권/.test(row.headline ?? ""));
 
     if (!ownerChange || !entry.dilution.length) continue;
 
@@ -107,7 +111,47 @@ export async function collectCandidates(config, window) {
     entry.good.push(...paired);
   }
 
+  await mirrorToPreferred(config, candidates);
+
   return candidates;
+}
+
+/*
+ * 우선주는 모회사 재료를 같이 받습니다 (2026-12-03).
+ *
+ * 기사와 공시는 보통주 이름으로만 나옵니다. 상한가 감사(10/02~12/03)에서 기사 없이 간 상한가
+ * 137건 중 32건이 우선주였고, 모회사 이름으로 찾으면 13건에 장 전 기사·공시가 있었습니다
+ * (11/03 한진칼우 ← 한진칼 사주 매입 거래계획, 기사 99건). 우선주 코드는 보통주 앞 다섯 자리가
+ * 같습니다. 모회사에 재료·호재 공시가 있으면 같은 행을 우선주 후보에도 붙이고, 거래대금 바닥은
+ * 뒤 단계(tradableUniverse)가 그대로 걸러 거래 없는 우선주는 빠집니다.
+ */
+async function mirrorToPreferred(config, candidates) {
+  const parents = [...candidates.values()].filter((entry) => entry.material.length || entry.good.length);
+
+  if (!parents.length) return;
+
+  const { rows } = await query(config, `
+    SELECT symbol, name FROM kr_daily_universe
+     WHERE session_date = (SELECT max(session_date) FROM kr_daily_universe)
+       AND name ~ '[0-9]?우[A-C]?$' AND left(symbol, 5) = ANY($1)`,
+    [parents.map((entry) => entry.symbol.slice(0, 5))]);
+
+  for (const row of rows) {
+    const parent = parents.find((entry) => entry.symbol.slice(0, 5) === row.symbol.slice(0, 5) && entry.symbol !== row.symbol);
+
+    if (!parent || candidates.has(row.symbol)) continue;
+
+    candidates.set(row.symbol, {
+      ...parent,
+      bad: [...parent.bad],
+      dilution: [...parent.dilution],
+      good: [...parent.good],
+      material: [...parent.material],
+      parentSymbol: parent.symbol,
+      sources: new Set(parent.sources),
+      symbol: row.symbol
+    });
+  }
 }
 
 /*
