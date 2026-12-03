@@ -22,7 +22,7 @@
 
 /* 상한가는 다음 날 사는 자리가 아닙니다. [[leader-trade-verdict]]에서 상승률
  * 상위의 +5.6%p가 전부 상한가라 못 사는 값이었던 것과 같은 이유입니다. */
-import { hasReversalWord } from "./overnight-classify.mjs";
+import { hasReversalWord, isOwnershipHeadline } from "./overnight-classify.mjs";
 import { storyTokens } from "./overnight-collect.mjs";
 
 const limitUpRate = 29;
@@ -108,7 +108,15 @@ export function blockReason(entry, listing) {
    * **공시에는 걸지 않습니다.** 공시를 직전 장 등락으로 갈라 잰 적이 없고,
    * 복기·이어진 규칙과 같은 이유로 공시는 그 자체가 새 사실입니다.
    */
-  if (!entry.good.length && listing.change_rate >= alreadyMovedRate) {
+  /*
+   * 소유권 변동 기사는 이 차단을 받지 않습니다 (2026-12-04). 10/02~12/03 소유권 낱말 기사로 재 보니
+   * +2% 차단에 걸린 26건이 오히려 다음 시가 초과 중앙 +2.00·상회 73%·상한가 4건으로, 통과한 21건
+   * (+0.58·57%·1건)보다 나았습니다. 매각·인수 얘기는 며칠에 걸쳐 굳어 가며 오르는 꼴입니다.
+   * 표본이 작아(26건) 2~3주 뒤 다시 잽니다. 직전 상한가 차단은 아래에서 그대로 걸립니다.
+   */
+  const ownership = entry.material.some((article) => isOwnershipHeadline(article.headline));
+
+  if (!entry.good.length && !ownership && listing.change_rate >= alreadyMovedRate) {
     return `직전장 +${Number(listing.change_rate).toFixed(1)}% 상승`;
   }
   if (entry.dilution.length) return `희석 공시 ${entry.dilution.length}건`;

@@ -138,6 +138,11 @@ export function isMachineHeadline(headline) {
 const compoundWords = /반려동물|반려견|반려묘|반려식물|무중단|중단없|중단 없/g;
 const reversalWords = /중단|무산|취소|철회|해지|불발|결렬|반려|부결|실패|좌절|미이행/;
 
+/** 소유권 변동 기사인가. 직전 장 +2% 차단과 거래대금 바닥을 이 기사에만 풀어 줍니다(overnight-rank·material-alert). */
+export function isOwnershipHeadline(headline) {
+  return ownershipPattern.test(String(headline ?? ""));
+}
+
 export function hasReversalWord(headline) {
   return reversalWords.test(String(headline ?? "").replace(compoundWords, ""));
 }

@@ -1,4 +1,5 @@
 import { collectCandidates, tradableUniverse } from "./overnight-collect.mjs";
+import { isOwnershipHeadline } from "./overnight-classify.mjs";
 import { query } from "../db/client.mjs";
 import { rankPicks, tierOf } from "./overnight-rank.mjs";
 import { materialPhase } from "./overnight-gate.mjs";
@@ -52,7 +53,9 @@ export async function notifyNewMaterial(config, { url } = {}) {
     const candidates = await collectCandidates(config, window);
     const universe = await tradableUniverse(config, window.previous, minTurnoverWithFiling);
     const picks = rankPicks(candidates, universe)
-      .filter((pick) => pick.good.length > 0 || pick.listing.turnover >= minTurnover);
+      // 소유권 변동 기사는 공시처럼 1억 바닥(12/04): 1억~10억 12건이 시가 상회 75%, 1억 미만은 21%.
+      .filter((pick) => pick.good.length > 0 || pick.listing.turnover >= minTurnover
+        || (pick.material.some((article) => isOwnershipHeadline(article.headline)) && pick.listing.turnover >= minTurnoverWithFiling));
     /*
      * 휴장일엔 시계가 09:00~15:40을 가리켜도 장중이 아닙니다. 2026-09-13(일) 10:51에
      * "[장중 재료]" 7종목이 나갔습니다 -- 내용은 맞았고(저녁에 같은 종목이 다음 장
