@@ -28,6 +28,7 @@ import { notifyCautionWatch } from "./providers/caution-watch.mjs";
 import { notifyContracts } from "./providers/contract-alert.mjs";
 import { notifyCloseBet } from "./providers/close-bet-alert.mjs";
 import { notifyEveningMaterial } from "./providers/evening-material-alert.mjs";
+import { notifyAfterSurges } from "./providers/after-surge-alert.mjs";
 import { notifyMorningThemes } from "./providers/morning-theme-alert.mjs";
 import { notifyUsThemes } from "./providers/us-theme-alert.mjs";
 import { notifyIntradayThemes } from "./providers/intraday-theme-alert.mjs";
@@ -1766,6 +1767,9 @@ export function startMarketCollector(config) {
         // 17:10 한 통. 마감 뒤 재료로 알린 종목이 애프터에서 얼마나 갔나(11/24 다올 16:31 알림 뒤 17:04 +17%).
         notifyEveningMaterial(config, { minute, url: config.publicSiteUrl })
           .catch((error) => console.warn("collector: evening material alert failed", error instanceof Error ? error.message : error));
+        // 15:50~19:55, 3분마다. 낮에 조용하다 저녁 NXT에서 뛴 종목(12/02 코나아이 17:42 VI → 다음날 상한가).
+        notifyAfterSurges(config, { minute, url: config.publicSiteUrl })
+          .catch((error) => console.warn("collector: after surge alert failed", error instanceof Error ? error.message : error));
         // 그림자 매매(주문 없음). 15:20 알림 목록 기록 · 15:40 체결 판정 · 다음 장 09:07 청산.
         runShadowTrades(config, minute)
           .catch((error) => console.warn("collector: shadow trades failed", error instanceof Error ? error.message : error));

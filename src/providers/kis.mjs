@@ -322,6 +322,11 @@ async function loadVolumeRank(config, token, venue) {
  */
 const fluctuationBoards = ["0001", "1001"];
 
+/** 저녁 애프터 급등 알림(after-surge-alert.mjs)이 NXT 순위를 직접 묻습니다. */
+export async function loadKrFluctuationRank(config, venue) {
+  return loadFluctuationRank(config, await getAccessToken(config), venue);
+}
+
 async function loadFluctuationRank(config, token, venue) {
   const pages = await Promise.all(fluctuationBoards.map((board) =>
     loadFluctuationPage(config, token, venue, board).catch(() => [])));
