@@ -29,6 +29,7 @@ import { notifyContracts } from "./providers/contract-alert.mjs";
 import { notifyCloseBet } from "./providers/close-bet-alert.mjs";
 import { notifyEveningMaterial } from "./providers/evening-material-alert.mjs";
 import { notifyAfterSurges } from "./providers/after-surge-alert.mjs";
+import { notifyLateJumps } from "./providers/late-jump-alert.mjs";
 import { notifyMorningThemes } from "./providers/morning-theme-alert.mjs";
 import { notifyUsThemes } from "./providers/us-theme-alert.mjs";
 import { notifyIntradayThemes } from "./providers/intraday-theme-alert.mjs";
@@ -1767,6 +1768,9 @@ export function startMarketCollector(config) {
         // 17:10 한 통. 마감 뒤 재료로 알린 종목이 애프터에서 얼마나 갔나(11/24 다올 16:31 알림 뒤 17:04 +17%).
         notifyEveningMaterial(config, { minute, url: config.publicSiteUrl })
           .catch((error) => console.warn("collector: evening material alert failed", error instanceof Error ? error.message : error));
+        // 14:30~15:18. 몇 분 만에 튄 종목을 기사 없이도 바로(12/04 한국정보인증 15:02 급등 → 기사 15:17).
+        notifyLateJumps(config, { minute, url: config.publicSiteUrl })
+          .catch((error) => console.warn("collector: late jump alert failed", error instanceof Error ? error.message : error));
         // 15:50~19:55, 3분마다. 낮에 조용하다 저녁 NXT에서 뛴 종목(12/02 코나아이 17:42 VI → 다음날 상한가).
         notifyAfterSurges(config, { minute, url: config.publicSiteUrl })
           .catch((error) => console.warn("collector: after surge alert failed", error instanceof Error ? error.message : error));
