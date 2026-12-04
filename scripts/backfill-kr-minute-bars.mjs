@@ -16,7 +16,7 @@ import { collectKrMinuteBars, loadMinuteBarTargets } from "../src/providers/kr-m
 const args = process.argv.slice(2);
 const symbolsFlag = args.indexOf("--symbols");
 const symbolList = symbolsFlag >= 0 ? args[symbolsFlag + 1].split(",").map((symbol) => symbol.trim()).filter(Boolean) : null;
-const dates = args.filter((arg, index) => /^\d{4}-\d{2}-\d{2}$/.test(arg) && index !== symbolsFlag + 1);
+const dates = args.filter((arg, index) => /^\d{4}-\d{2}-\d{2}$/.test(arg) && (symbolsFlag < 0 || index !== symbolsFlag + 1));
 const [from, to = from] = dates;
 
 if (!from) {
