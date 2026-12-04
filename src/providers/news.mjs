@@ -363,7 +363,31 @@ export const koreanPressFeeds = [
   { label: "헤드라인", name: "전자신문", url: "https://rss.etnews.com/03.xml" },
   { label: "헤드라인", name: "ZDNet Korea", url: "https://feeds.feedburner.com/zdkorea" },
   { label: "헤드라인", name: "연합뉴스", url: "https://www.yna.co.kr/rss/industry.xml" },
-  { label: "헤드라인", name: "한국경제", url: "https://www.hankyung.com/feed/it" }
+  { label: "헤드라인", name: "한국경제", url: "https://www.hankyung.com/feed/it" },
+  /*
+   * 경제면 17곳 (2026-12-04). 12/04 한국정보인증 "양자내성암호 상용화"가 동아일보에 14:55 났고
+   * 주가는 14:58~15:02에 +11%p 갔는데, 우리는 구글 검색 경로로 15:48에야 받았습니다(53분).
+   * 8/28에 "RSS 없음"으로 적었던 서울경제·헤럴드경제·이투데이·아주경제도 지금은 응답합니다.
+   * 붙이기 전 Node fetch로 찔러 최신 기사가 90분 안인 곳만 넣었습니다. 일반 경제면이라 증시와
+   * 무관한 기사가 섞이는데, 저장 전에 marketRelevancePattern이 거릅니다.
+   */
+  { label: "헤드라인", name: "동아일보", url: "https://rss.donga.com/economy.xml" },
+  { label: "헤드라인", name: "서울경제", url: "https://www.sedaily.com/rss/finance" },
+  { label: "헤드라인", name: "헤럴드경제", url: "https://biz.heraldcorp.com/rss/google/economy" },
+  { label: "헤드라인", name: "이투데이", url: "https://rss.etoday.co.kr/eto/etoday_news_all.xml" },
+  { label: "헤드라인", name: "아주경제", url: "https://www.ajunews.com/rss/economy.xml" },
+  { label: "헤드라인", name: "아이뉴스24", url: "https://www.inews24.com/rss/news_economy.xml" },
+  { label: "헤드라인", name: "서울신문", url: "https://www.seoul.co.kr/xml/rss/rss_economy.xml" },
+  { label: "헤드라인", name: "세계일보", url: "https://www.segye.com/Articles/RSSList/segye_economy.xml" },
+  { label: "헤드라인", name: "경향신문", url: "https://www.khan.co.kr/rss/rssdata/economy_news.xml" },
+  { label: "헤드라인", name: "시사저널e", url: "https://www.sisajournal-e.com/rss/allArticle.xml" },
+  { label: "헤드라인", name: "이코노믹리뷰", url: "https://www.econovill.com/rss/allArticle.xml" },
+  { label: "헤드라인", name: "핀포인트뉴스", url: "https://www.pinpointnews.co.kr/rss/allArticle.xml" },
+  { label: "헤드라인", name: "이뉴스투데이", url: "https://www.enewstoday.co.kr/rss/allArticle.xml" },
+  { label: "헤드라인", name: "서울파이낸스", url: "https://www.seoulfn.com/rss/allArticle.xml" },
+  { label: "헤드라인", name: "파이낸스투데이", url: "https://www.ftoday.co.kr/rss/allArticle.xml" },
+  { label: "헤드라인", name: "디지털투데이", url: "https://www.digitaltoday.co.kr/rss/allArticle.xml" },
+  { label: "헤드라인", name: "와이드경제", url: "https://www.widedaily.com/rss/allArticle.xml" }
 ];
 
 /*
