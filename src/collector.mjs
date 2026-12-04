@@ -58,7 +58,7 @@ import { loadPairQuotes } from "./providers/pairing.mjs";
 import { isKrFineWindow, isRegularSession, krAfterHoursOpenMinute, krAfterHoursSettleMinute, krFineWindows, krNoPreMarket, krPreMarketCloseMinute, krSessionMinute, krTradingVenue, krxAfterMarketOpenMinute, sessionDate } from "./providers/market-session.mjs";
 import { loadMarketData } from "./providers/market.mjs";
 import { loadUsExtendedSamples, usMarketPhase } from "./providers/premarket.mjs";
-import { getMarketBoard } from "./routes/market-board.mjs";
+import { getMarketBoard, loadNewsCorpusOnly } from "./routes/market-board.mjs";
 import { query } from "./db/client.mjs";
 
 /**
@@ -1650,13 +1650,66 @@ function startSnapshotPublish(config) {
     });
 }
 
-async function sampleNews(config) {
+/*
+ * 보드 빌드를 기다리는 한도.
+ *
+ * 평소 빌드는 수십 초 안에 끝납니다. 2026-12-04 KIS가 응답하지 않던 밤에는 끝나지
+ * 않았고, 그동안 뉴스가 0건이었습니다. 한도를 넘기면 뉴스만 따로 저장하고, 빌드는
+ * 뒤에서 마저 돌게 둡니다 -- 끝나면 스냅샷은 그때 나갑니다.
+ */
+const boardBuildDeadlineMs = 90_000;
+let boardBuild = null;
+
+function buildBoardForNews(config) {
+  // 앞의 빌드가 아직 매달려 있으면 새로 쌓지 않습니다. KIS가 죽은 밤에 10분마다
+  // 빌드가 하나씩 더 붙으면 같은 시세를 여러 겹으로 묻게 됩니다.
+  if (boardBuild) return { fresh: false, promise: boardBuild };
+
   // The only reader that wants the providers' original objects. Normalization
   // keeps what the board draws and drops the rest, and the rest is what a
   // classifier trained on these headlines would have to read.
-  const board = await getMarketBoard(config, { includeRawPayloads: true });
+  boardBuild = getMarketBoard(config, { includeRawPayloads: true })
+    .then((board) => {
+      startSnapshotPublish(config, board);
 
-  startSnapshotPublish(config, board);
+      return board;
+    })
+    .finally(() => { boardBuild = null; });
+
+  return { fresh: true, promise: boardBuild };
+}
+
+async function sampleNewsWithoutBoard(config, reason) {
+  console.warn(`collector: news saved without the board (${reason})`);
+
+  return saveMarketNewsItems(config, await loadNewsCorpusOnly(config));
+}
+
+async function sampleNews(config) {
+  const { fresh, promise } = buildBoardForNews(config);
+
+  if (!fresh) return sampleNewsWithoutBoard(config, "previous board build still running");
+
+  let timeoutId;
+  const deadline = new Promise((resolve) => {
+    timeoutId = setTimeout(() => resolve(null), boardBuildDeadlineMs);
+  });
+  let board;
+
+  try {
+    board = await Promise.race([promise, deadline]);
+  } catch (error) {
+    return sampleNewsWithoutBoard(config, `board build failed: ${error instanceof Error ? error.message : error}`);
+  } finally {
+    clearTimeout(timeoutId);
+  }
+
+  if (!board) {
+    // 뒤에서 마저 도는 빌드가 실패해도 처리되지 않은 거부로 남지 않게.
+    promise.catch((error) => console.warn("collector: late board build failed", error instanceof Error ? error.message : error));
+
+    return sampleNewsWithoutBoard(config, `board build over ${boardBuildDeadlineMs / 1000}s`);
+  }
 
   // The same build already holds the indices, BTC, gold, WTI, the won and the
   // 10-year. They were drawn and thrown away on every tick since the board
@@ -1722,6 +1775,46 @@ export function startMarketCollector(config) {
   let lastUsExtendedAt = 0;
   let lastUsSeenAt = 0;
   let reportedDay = null;
+
+  /*
+   * 뉴스는 tick과 따로 돕니다(2026-12-04).
+   *
+   * tick 안에 있을 때는 장 시간 블록의 시세 표본(KIS)이 끝나야 차례가 왔습니다.
+   * 그날 저녁 KIS가 응답하지 않자 tick이 시세 단계에 묶였고, RSS는 멀쩡한데 뉴스가
+   * 0건이었습니다. 1분마다 간격만 확인하고, 실제 수집 간격은 예전 그대로입니다
+   * (장 시간 3분·밖 10분). 공휴일 확인은 DB를 읽어야 해서 여기선 요일·시간 창만 봅니다
+   * -- 공휴일에 3분마다 도는 것은 해가 없습니다.
+   */
+  function startNews() {
+    if (stopped) return;
+
+    if (!newsRunning && Date.now() - lastNewsAt >= (isCollecting(new Date()) ? newsIntervalMs : offHoursNewsIntervalMs)) {
+      newsRunning = true;
+      lastNewsAt = Date.now();
+
+      sampleNews(config)
+        .then((saved) => {
+          if (saved <= 0) return;
+
+          console.log(`collector: ${saved} news items`);
+
+          /*
+           * 새 기사가 들어온 **그 자리에서** 알림을 봅니다.
+           *
+           * 재료·특징주 알림은 5분 타이머로도 돌지만, 그것은 뉴스가 안 들어왔을 때의
+           * 뒷받침입니다. 들어온 직후에 타이머를 기다리면 기사와 알림 사이가 최대
+           * 5분 벌어지고, 소형주는 그 사이에 잠깁니다. 둘 다 running 플래그가 있어
+           * 타이머 실행과 겹쳐도 두 번 가지 않습니다.
+           */
+          notifyNewMaterial(config, { url: config.publicSiteUrl })
+            .catch((error) => console.warn("collector: material alert failed", error instanceof Error ? error.message : error));
+          notifyFeatured(config, { day: sessionDate("KR"), force: true, url: config.publicSiteUrl })
+            .catch((error) => console.warn("collector: featured alert failed", error instanceof Error ? error.message : error));
+        })
+        .catch((error) => console.warn("collector: news sample failed", error instanceof Error ? error.message : error))
+        .finally(() => { newsRunning = false; });
+    }
+  }
 
   async function tick() {
     if (stopped) return;
@@ -1865,32 +1958,7 @@ export function startMarketCollector(config) {
      * the door — two overlapping passes would ask every feed twice for the same
      * minute and write the same headlines.
      */
-    if (!newsRunning && Date.now() - lastNewsAt >= (sessionOpen ? newsIntervalMs : offHoursNewsIntervalMs)) {
-      newsRunning = true;
-      lastNewsAt = Date.now();
-
-      sampleNews(config)
-        .then((saved) => {
-          if (saved <= 0) return;
-
-          console.log(`collector: ${saved} news items`);
-
-          /*
-           * 새 기사가 들어온 **그 자리에서** 알림을 봅니다.
-           *
-           * 재료·특징주 알림은 5분 타이머로도 돌지만, 그것은 뉴스가 안 들어왔을 때의
-           * 뒷받침입니다. 들어온 직후에 타이머를 기다리면 기사와 알림 사이가 최대
-           * 5분 벌어지고, 소형주는 그 사이에 잠깁니다. 둘 다 running 플래그가 있어
-           * 타이머 실행과 겹쳐도 두 번 가지 않습니다.
-           */
-          notifyNewMaterial(config, { url: config.publicSiteUrl })
-            .catch((error) => console.warn("collector: material alert failed", error instanceof Error ? error.message : error));
-          notifyFeatured(config, { day: sessionDate("KR"), force: true, url: config.publicSiteUrl })
-            .catch((error) => console.warn("collector: featured alert failed", error instanceof Error ? error.message : error));
-        })
-        .catch((error) => console.warn("collector: news sample failed", error instanceof Error ? error.message : error))
-        .finally(() => { newsRunning = false; });
-    }
+    // 뉴스는 tick 밖의 자기 타이머(newsIntervalId)가 돌립니다. 아래 startNews 참고.
 
     // 공시는 시장이 열려 있는지와 무관하게 접수됩니다. 장 시간 블록 안에 두면
     // 15:40 이후 접수분이 통째로 빠지는데, 하필 그쪽이 하루를 설명하는 건들입니다.
@@ -2037,6 +2105,8 @@ export function startMarketCollector(config) {
 
   console.log("market collector on · 국내 08:00–20:00 · 미국 18:00–09:00(프리·정규·애프터) · 뉴스 상시");
   void tick();
+  startNews();
+  const newsIntervalId = setInterval(startNews, 60_000);
 
   // 메인 루프와 독립된 타이머입니다 -- 그게 이 함수가 있는 이유입니다(위 주석).
   const hotWatchIntervalId = setInterval(() => {
@@ -2059,6 +2129,7 @@ export function startMarketCollector(config) {
     stopped = true;
     if (timeoutId) clearTimeout(timeoutId);
     clearInterval(hotWatchIntervalId);
+    clearInterval(newsIntervalId);
     clearInterval(geoNewsIntervalId);
   };
 }

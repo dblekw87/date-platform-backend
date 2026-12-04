@@ -797,6 +797,23 @@ function withoutRawPayloads(board) {
   };
 }
 
+/*
+ * 보드 없이 뉴스만.
+ *
+ * 2026-12-04 19:51 재부팅 뒤 KIS(openapi.koreainvestment.com)가 응답하지 않자 보드
+ * 빌드가 끝나지 않았고, 뉴스 저장이 보드 빌드 뒤에 붙어 있어서 RSS 17곳이 멀쩡한데도
+ * 기사가 한 건도 안 들어왔습니다. 수집기가 보드를 못 받을 때 이것으로 corpus만
+ * 저장합니다. 주도주가 없으니 태깅은 전 종목 이름·미국 티커로만 합니다.
+ */
+export async function loadNewsCorpusOnly(config) {
+  const news = await loadNewsHeadlines(config);
+  const corpus = news.newsCorpus ?? news.headlineFlow ?? [];
+  const nameIndex = await loadKrNameIndex(config).catch(() => []);
+  const usTickers = await loadUsTickerSet(config).catch(() => new Set());
+
+  return attachUsUniverseTags(attachKrUniverseTags(attachLeaderNewsTags(corpus, []), nameIndex), usTickers);
+}
+
 export async function getMarketBoard(config, { includeRawPayloads = false } = {}) {
   const checkedAt = new Date().toISOString();
   const canUseLicensedLiveData = config.marketDataMode === "licensed-live";
