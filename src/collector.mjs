@@ -59,6 +59,7 @@ import { isKrFineWindow, isRegularSession, krAfterHoursOpenMinute, krAfterHoursS
 import { loadMarketData } from "./providers/market.mjs";
 import { loadUsExtendedSamples, usMarketPhase } from "./providers/premarket.mjs";
 import { getMarketBoard, loadNewsCorpusOnly } from "./routes/market-board.mjs";
+import { collectKrMinuteBars, loadMinuteBarTargets } from "./providers/kr-minute-bars.mjs";
 import { query } from "./db/client.mjs";
 
 /**
@@ -1363,6 +1364,15 @@ function startMorningCatchUp(config, minute) {
          AND (abs(u.close_price - b.close) > 0 OR abs(u.change_rate - ((b.close / p.close - 1) * 100)) > 0.05)`, [target]);
 
     console.log(`collector: catch-up · ${target} · universe close/change fixed for ${fixed.rowCount} symbols`);
+
+    // 같은 날의 1분 봉(2026-12-04). 표본이 빈 시간(꺼짐·KIS 장애)을 KIS 분봉으로
+    // 메웁니다. 07:00 채점은 이 표를 안 쓰므로 창을 넘겨도 됩니다(600종목 · 약 15분).
+    const minuteTargets = await loadMinuteBarTargets(config, target);
+    const minuteBars = await collectKrMinuteBars(config, minuteTargets, {
+      day: target, log: (message) => console.log(`collector: catch-up ${message}`)
+    });
+
+    console.log(`collector: catch-up · ${target} · ${minuteBars.saved} minute bars for ${minuteTargets.length} symbols · ${minuteBars.failed} failed`);
   })()
     .catch((error) => console.warn("collector: morning catch-up failed", error instanceof Error ? error.message : error))
     .finally(() => {

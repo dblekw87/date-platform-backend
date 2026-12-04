@@ -851,6 +851,88 @@ async function loadKrOrderBook(config, token, symbol, venue) {
  *
  * 한 종목에 한 요청(최대 100영업일). 전 종목이면 4,300요청이라 저녁·아침에만 돕니다.
  */
+/**
+ * 한 종목 하루의 1분 봉(2026-12-04).
+ *
+ * 주식일별분봉조회(FHKST03010230)는 `hour`에서 거꾸로 120개를 줍니다. 체결이 없던
+ * 분은 건너뛰고, 그날 앞쪽이 모자라면 전날 봉까지 이어서 줍니다. 그래서 가장 이른
+ * 봉에서 1분 앞을 다음 기준으로 삼아 그날 08:00에 닿을 때까지 거꾸로 넘깁니다.
+ * 1년 전 날짜와 NXT 프리·애프터까지 됩니다(12/04 실측, 005930 2025-12-04 19:59).
+ */
+export async function loadKrMinuteBarsFromKis(config, symbol, { day, venue = "UN", maxPages = 12, pageSpacingMs = 80 }) {
+  const date = String(day).replaceAll("-", "");
+  const bars = new Map();
+  let hour = "200000";
+
+  for (let page = 0; page < maxPages; page += 1) {
+    // 초당 호출 한도(실전 20건)를 다른 수집과 나눠 쓰므로 페이지 사이를 띄웁니다.
+    if (page > 0) await new Promise((resolve) => setTimeout(resolve, pageSpacingMs));
+
+    const token = await getAccessToken(config);
+    const data = await kisFetchJson(kisUrl(config, "/uapi/domestic-stock/v1/quotations/inquire-time-dailychartprice", {
+      FID_COND_MRKT_DIV_CODE: venue,
+      FID_FAKE_TICK_INCU_YN: "",
+      FID_INPUT_DATE_1: date,
+      FID_INPUT_HOUR_1: hour,
+      FID_INPUT_ISCD: symbol,
+      FID_PW_DATA_INCU_YN: "Y"
+    }), {
+      timeoutMs: 5000,
+      headers: kisHeaders(config, token, "FHKST03010230")
+    });
+
+    if (data?.rt_cd && data.rt_cd !== "0") throw new Error(`kis minute ${symbol}: ${data.msg1 ?? data.rt_cd}`);
+
+    const rows = (data?.output2 ?? []).filter((row) => row?.stck_bsop_date && row?.stck_cntg_hour);
+
+    if (rows.length === 0) break;
+
+    let earliest = null;
+
+    for (const row of rows) {
+      const stamp = `${row.stck_bsop_date}${row.stck_cntg_hour}`;
+
+      if (earliest === null || stamp < earliest) earliest = stamp;
+      if (row.stck_bsop_date !== date || bars.has(row.stck_cntg_hour)) continue;
+
+      const close = parseNumeric(row.stck_prpr);
+
+      if (!close) continue;
+
+      bars.set(row.stck_cntg_hour, {
+        close,
+        high: parseNumeric(row.stck_hgpr),
+        low: parseNumeric(row.stck_lwpr),
+        // KST 벽시계 시각을 +09:00으로 적어 timestamptz가 제 순간을 가리키게 합니다.
+        minute: `${day}T${row.stck_cntg_hour.slice(0, 2)}:${row.stck_cntg_hour.slice(2, 4)}:00+09:00`,
+        open: parseNumeric(row.stck_oprc),
+        sessionDate: day,
+        symbol,
+        venue,
+        volume: parseNumeric(row.cntg_vol)
+      });
+    }
+
+    // 그날을 다 지났거나(전날 봉이 섞여 나옴) 더 거슬러 갈 수 없으면 끝.
+    if (earliest.slice(0, 8) < date || earliest.slice(8) <= "080000") break;
+
+    const next = minuteBefore(earliest.slice(8));
+
+    // 같은 자리를 또 받으면 멈춥니다(체결이 드문 종목이 한 줄만 돌려줄 때).
+    if (next >= hour) break;
+
+    hour = next;
+  }
+
+  return [...bars.values()];
+}
+
+function minuteBefore(hhmmss) {
+  const total = Number(hhmmss.slice(0, 2)) * 60 + Number(hhmmss.slice(2, 4)) - 1;
+
+  return `${String(Math.floor(total / 60)).padStart(2, "0")}${String(total % 60).padStart(2, "0")}00`;
+}
+
 export async function loadKrDailyBarsFromKis(config, symbol, { from, to }) {
   const token = await getAccessToken(config);
   const data = await kisFetchJson(kisUrl(config, "/uapi/domestic-stock/v1/quotations/inquire-daily-itemchartprice", {
