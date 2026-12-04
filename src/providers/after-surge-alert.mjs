@@ -106,6 +106,29 @@ export async function loadAfterSurges(config, day, minute = startMinute) {
     }
 
     for (const item of ranked) rows.push({ ...item, book: "krx" });
+
+    /*
+     * 순위 API가 비어 오므로 우리 표본으로 메웁니다 (2026-12-04). 첫날 16:00~17:11에 파라미터를
+     * 여섯 가지로 바꿔 물어도 FHPST02340000은 '정상처리'에 output2 0행이었습니다. 수집기는 저녁마다
+     * 낮 순위 종목·재료 감시 종목을 KRX 시간외로 따로 찍어 두므로(kis:after:krx, collector
+     * sampleAfterHours) 그 최신값을 씁니다. 12/03 한컴위드·에스피소프트도 이 표본에 있었습니다.
+     * 낮에 안 보인 종목은 여전히 못 봅니다. 표본의 등락률은 전일 종가 기준이라 오늘 종가 기준
+     * 가격으로 바꿔 넣고, 거래대금은 낮 거래까지 누적이라 문턱(1억)은 사실상 걸리지 않습니다.
+     */
+    const { rows: samples } = await query(config, `
+      SELECT DISTINCT ON (s.symbol) s.symbol, u.name, s.turnover::float8 AS turnover,
+             u.close_price * (1 + s.change_rate / 100) / (1 + u.change_rate / 100) AS price
+        FROM market_price_samples s
+        JOIN kr_daily_universe u ON u.symbol = s.symbol AND u.session_date = s.session_date
+       WHERE s.session_date = $1::date AND s.source = 'kis:after:krx'
+         AND s.observed_at >= now() - interval '10 minutes' AND u.close_price > 0
+       ORDER BY s.symbol, s.observed_at DESC`, [day]);
+
+    for (const row of samples) {
+      if (!ranked.some((item) => item.symbol === row.symbol)) {
+        rows.push({ book: "krx", name: row.name, price: Number(row.price), symbol: row.symbol, turnover: Number(row.turnover) });
+      }
+    }
   }
 
   const usable = rows.filter((row) => row.symbol && row.price > 0 && row.name && !isEtfLike(row.name));
