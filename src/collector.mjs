@@ -1816,6 +1816,28 @@ export function startMarketCollector(config) {
     }
   }
 
+  /*
+   * 공시도 tick과 따로 돕니다(2026-12-04, 뉴스와 같은 이유 — KIS가 죽으면 tick이 시세에 묶임).
+   *
+   * 공시는 시장이 열려 있는지와 무관하게 접수됩니다. 장 시간 블록 안에 두면
+   * 15:40 이후 접수분이 통째로 빠지는데, 하필 그쪽이 하루를 설명하는 건들입니다.
+   */
+  function startDisclosures() {
+    if (stopped) return;
+
+    const { minute, weekday } = seoulMinute(new Date());
+    const weekend = weekday === "Sat" || weekday === "Sun";
+    const open = minute >= disclosureOpenMinute && minute < disclosureCloseMinute;
+
+    if (!weekend && minute >= disclosureSweepMinute && disclosureSweepDay !== sessionDate("KR")) {
+      disclosureSweepDay = sessionDate("KR");
+      startDisclosureSample(config, { full: true });
+    } else if (!weekend && open && Date.now() - lastDisclosureAt >= disclosureIntervalMs) {
+      lastDisclosureAt = Date.now();
+      startDisclosureSample(config);
+    }
+  }
+
   async function tick() {
     if (stopped) return;
 
@@ -1960,21 +1982,7 @@ export function startMarketCollector(config) {
      */
     // 뉴스는 tick 밖의 자기 타이머(newsIntervalId)가 돌립니다. 아래 startNews 참고.
 
-    // 공시는 시장이 열려 있는지와 무관하게 접수됩니다. 장 시간 블록 안에 두면
-    // 15:40 이후 접수분이 통째로 빠지는데, 하필 그쪽이 하루를 설명하는 건들입니다.
-    {
-      const { minute, weekday } = seoulMinute(now);
-      const weekend = weekday === "Sat" || weekday === "Sun";
-      const open = minute >= disclosureOpenMinute && minute < disclosureCloseMinute;
-
-      if (!weekend && minute >= disclosureSweepMinute && disclosureSweepDay !== sessionDate("KR")) {
-        disclosureSweepDay = sessionDate("KR");
-        startDisclosureSample(config, { full: true });
-      } else if (!weekend && open && Date.now() - lastDisclosureAt >= disclosureIntervalMs) {
-        lastDisclosureAt = Date.now();
-        startDisclosureSample(config);
-      }
-    }
+    // 공시도 tick 밖의 자기 타이머가 돌립니다. 아래 startDisclosures 참고.
 
     // The US session runs 22:30-05:00 in Seoul (23:30-06:00 outside US daylight
     // time), so it overlaps nothing domestic
@@ -2106,7 +2114,11 @@ export function startMarketCollector(config) {
   console.log("market collector on · 국내 08:00–20:00 · 미국 18:00–09:00(프리·정규·애프터) · 뉴스 상시");
   void tick();
   startNews();
-  const newsIntervalId = setInterval(startNews, 60_000);
+  startDisclosures();
+  const newsIntervalId = setInterval(() => {
+    startNews();
+    startDisclosures();
+  }, 60_000);
 
   // 메인 루프와 독립된 타이머입니다 -- 그게 이 함수가 있는 이유입니다(위 주석).
   const hotWatchIntervalId = setInterval(() => {
