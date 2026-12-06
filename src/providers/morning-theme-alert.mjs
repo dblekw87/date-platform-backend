@@ -4,6 +4,7 @@ import { notify, notifyConfigured } from "./notify.mjs";
 import { query } from "../db/client.mjs";
 import { seoulMinuteNow, sessionDate } from "./market-session.mjs";
 import { sessionsAsOf, upcomingWindow } from "./overnight-window.mjs";
+import { pickThemeMembers, themeMembersLine } from "./theme-members.mjs";
 import { themeHits } from "./theme-spread.mjs";
 import { usThemeBaskets, usThemeSurvivors } from "./us-theme-baskets.mjs";
 
@@ -224,7 +225,7 @@ export async function loadMorningThemes(config, { from, previous, to, usThemes =
   if (!picked.length) return [];
 
   const { rows: members } = await query(config, `
-    SELECT m.theme_name, u.name, u.turnover::float8 AS turnover, u.change_rate::float8 AS change_rate
+    SELECT m.theme_name, u.name, u.turnover::float8 AS turnover, u.change_rate::float8 AS change_rate, u.market_cap::float8 AS market_cap
       FROM kr_theme_members m
       JOIN kr_daily_universe u ON u.symbol = m.symbol
        AND u.session_date = (SELECT max(session_date) FROM kr_daily_universe WHERE session_date <= $2::date)
@@ -234,7 +235,7 @@ export async function loadMorningThemes(config, { from, previous, to, usThemes =
   return picked.map((item) => ({
     ...item,
     baseline: (baseline.get(item.theme) ?? 0) / baselineNights,
-    members: members.filter((row) => row.theme_name === item.theme).slice(0, memberLimit)
+    members: pickThemeMembers(members.filter((row) => row.theme_name === item.theme), { total: memberLimit })
   }));
 }
 
@@ -278,18 +279,17 @@ export async function loadYesterdayIntradayThemes(config, previous) {
   for (const row of rows) symbolsOf.get(row.theme_name)?.push(row.symbol);
 
   const { rows: bars } = await query(config, `
-    SELECT symbol, name, change_rate::float8 AS change_rate, turnover::float8 AS turnover
+    SELECT symbol, name, change_rate::float8 AS change_rate, turnover::float8 AS turnover, market_cap::float8 AS market_cap
       FROM kr_daily_universe WHERE session_date = $1::date AND symbol = ANY($2)`, [previous, [...new Set([...symbolsOf.values()].flat())]]);
   const barOf = new Map(bars.map((row) => [row.symbol, row]));
 
   return themes.map((theme) => {
-    const members = (symbolsOf.get(theme) ?? []).map((symbol) => barOf.get(symbol)).filter(Boolean)
-      .sort((a, b) => (b.turnover ?? 0) - (a.turnover ?? 0));
+    const members = (symbolsOf.get(theme) ?? []).map((symbol) => barOf.get(symbol)).filter(Boolean);
 
     return {
       at: sent.get(theme).sentAt,
       headline: sent.get(theme).note,
-      members: members.slice(0, 4),
+      members: pickThemeMembers(members, { large: 1, total: 4 }),
       theme
     };
   });
@@ -316,7 +316,7 @@ export function morningThemeMessage(day, themes, carried = []) {
     }
 
     if (item.members.length) {
-      lines.push(`   종목(어제 거래대금 순): ${item.members.map((row) => `${row.name} ${row.change_rate >= 0 ? "+" : ""}${Number(row.change_rate).toFixed(1)}%`).join(" · ")}`);
+      lines.push(`   종목(어제 거래대금 순): ${themeMembersLine(item.members)}`);
     }
 
     lines.push("");
@@ -326,7 +326,7 @@ export function morningThemeMessage(day, themes, carried = []) {
     lines.push("어제 장중에 뜬 테마 재료(하락장엔 다음 날 다시 켜지는 일이 있었음):");
 
     for (const item of carried) {
-      const moves = item.members.map((row) => `${row.name} ${row.change_rate >= 0 ? "+" : ""}${Number(row.change_rate).toFixed(1)}%`).join(" · ");
+      const moves = themeMembersLine(item.members);
 
       lines.push(`· ${item.theme} (${clock(new Date(item.at))})${moves ? ` — 어제 종가 ${moves}` : ""}`);
       if (item.headline) lines.push(`   ${String(item.headline).slice(0, 70)}`);
@@ -366,7 +366,7 @@ export async function loadMorningThemeBoard(config) {
     event: Boolean(item.event),
     headlines: (item.eventItems?.length ? item.eventItems : item.items).slice(-3)
       .map((article) => ({ at: article.at.toISOString(), headline: article.headline.slice(0, 120) })),
-    members: item.members.map((row) => ({ changeRate: Number(row.change_rate), name: row.name })),
+    members: item.members.map((row) => ({ changeRate: Number(row.change_rate), name: row.name, size: row.size })),
     theme: item.theme,
     usReason: item.usReason ?? null,
     usual: Number(item.baseline.toFixed(1))

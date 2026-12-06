@@ -3,6 +3,7 @@ import { loadAlertSent, markAlertSent } from "./alert-sent.mjs";
 import { notify, notifyConfigured } from "./notify.mjs";
 import { query } from "../db/client.mjs";
 import { sessionDate } from "./market-session.mjs";
+import { pickThemeMembers, themeMembersLine } from "./theme-members.mjs";
 import { themeHits } from "./theme-spread.mjs";
 
 /**
@@ -188,7 +189,8 @@ export async function loadIntradayThemes(config, { day, to }) {
   const allSymbols = [...new Set([...symbolsOf.values()].flat())];
   // 지금 값. 장중이라 오늘 거래대금이 몰린 순으로 세웁니다.
   const { rows: live } = await query(config, `
-    SELECT DISTINCT ON (s.symbol) s.symbol, coalesce(u.name, s.symbol) AS name, s.change_rate::float8 AS change_rate, s.turnover::float8 AS turnover
+    SELECT DISTINCT ON (s.symbol) s.symbol, coalesce(u.name, s.symbol) AS name, s.change_rate::float8 AS change_rate, s.turnover::float8 AS turnover,
+           coalesce(s.market_cap, u.market_cap)::float8 AS market_cap
       FROM market_price_samples s
       LEFT JOIN kr_daily_universe u ON u.symbol = s.symbol
        AND u.session_date = (SELECT max(session_date) FROM kr_daily_universe WHERE session_date < $2::date)
@@ -198,11 +200,7 @@ export async function loadIntradayThemes(config, { day, to }) {
 
   return ranked.map((item) => ({
     ...item,
-    members: (symbolsOf.get(item.theme) ?? [])
-      .map((symbol) => liveBy.get(symbol))
-      .filter(Boolean)
-      .sort((a, b) => (b.turnover ?? 0) - (a.turnover ?? 0))
-      .slice(0, memberLimit)
+    members: pickThemeMembers((symbolsOf.get(item.theme) ?? []).map((symbol) => liveBy.get(symbol)).filter(Boolean), { total: memberLimit })
   }));
 }
 
@@ -219,7 +217,7 @@ export function intradayThemeMessage(themes) {
     for (const article of shown) lines.push(`   ${clock(article.at)} ${article.headline.slice(0, 70)}`);
 
     if (item.members.length) {
-      lines.push(`   지금(오늘 거래대금 순): ${item.members.map((row) => `${row.name} ${row.change_rate >= 0 ? "+" : ""}${Number(row.change_rate).toFixed(1)}%`).join(" · ")}`);
+      lines.push(`   지금(오늘 거래대금 순): ${themeMembersLine(item.members)}`);
     }
 
     lines.push("");
