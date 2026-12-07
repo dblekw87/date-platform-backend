@@ -34,6 +34,7 @@ import { notifyMorningThemes } from "./providers/morning-theme-alert.mjs";
 import { notifyUsThemes } from "./providers/us-theme-alert.mjs";
 import { notifyIntradayThemes } from "./providers/intraday-theme-alert.mjs";
 import { sampleKisNews } from "./providers/kis-news.mjs";
+import { sampleKiwoomViewRank } from "./providers/kiwoom-view-rank.mjs";
 import { runShadowTrades } from "./shadow/shadow-trades.mjs";
 import { notifySectorFollowers } from "./providers/sector-follower.mjs";
 import { notifyOffHighCloseBet } from "./providers/offhigh-close-bet.mjs";
@@ -2066,6 +2067,9 @@ export function startMarketCollector(config) {
     // 한투 HTS 뉴스 제목, 틱마다(최소 30초, 11/26). 무리 기사·공시 제목·연합이 네이버보다 먼저 오는 날이 있음.
     sampleKisNews(config)
       .catch((error) => console.warn("collector: kis news failed", error instanceof Error ? error.message : error));
+    // 키움 실시간 종목조회순위, 평일 08:00~20:00 1분(qry_tp 5)·10분(qry_tp 4)마다(2026-12-07 사용자 요청).
+    sampleKiwoomViewRank(config)
+      .catch((error) => console.warn("collector: kiwoom view rank failed", error instanceof Error ? error.message : error));
 
     // 시각을 가리지 않는 알림. 구간 구분은 provider가 합니다.
     startMaterialAlert(config);

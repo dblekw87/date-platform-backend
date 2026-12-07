@@ -60,6 +60,12 @@ export function readConfig() {
       htsId: process.env.KIS_HTS_ID,
       enableMinuteCharts: process.env.KIS_ENABLE_MINUTE_CHARTS === "true"
     },
+    // 키움 REST(2026-12-07 등록, 실전 키). 지금은 실시간 종목조회순위(ka00198)만 씁니다.
+    kiwoom: {
+      baseUrl: process.env.KIWOOM_BASE_URL ?? "https://api.kiwoom.com",
+      appKey: process.env.KIWOOM_API_KEY,
+      appSecret: process.env.KIWOOM_API_SECRET
+    },
     // Providers migrated from the frontend adapter layer. Unlike Toss and KIS
     // these are not gated by MARKET_DATA_MODE.
     dart: {
