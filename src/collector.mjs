@@ -2082,9 +2082,6 @@ export function startMarketCollector(config) {
     // 한투 HTS 뉴스 제목, 틱마다(최소 30초, 11/26). 무리 기사·공시 제목·연합이 네이버보다 먼저 오는 날이 있음.
     sampleKisNews(config)
       .catch((error) => console.warn("collector: kis news failed", error instanceof Error ? error.message : error));
-    // 키움 실시간 종목조회순위, 평일 08:00~20:00 1분(qry_tp 5)·10분(qry_tp 4)마다(2026-12-07 사용자 요청).
-    sampleKiwoomViewRank(config)
-      .catch((error) => console.warn("collector: kiwoom view rank failed", error instanceof Error ? error.message : error));
 
     // 시각을 가리지 않는 알림. 구간 구분은 provider가 합니다.
     startMaterialAlert(config);
@@ -2155,6 +2152,13 @@ export function startMarketCollector(config) {
       .catch((error) => console.warn("collector: hot symbol watch failed", error instanceof Error ? error.message : error));
   }, 60_000);
 
+  // 키움 실시간 종목조회순위(12/07). 메인 틱은 저녁에 7~10분이라 따로 돕니다 -- 처음엔 틱에 붙였다가
+  // 17:27~20:00에 판이 7~10분 간격으로만 남았습니다. 1분(qry_tp 5)·10분(qry_tp 4) 간격은 provider가 봅니다.
+  const kiwoomIntervalId = setInterval(() => {
+    sampleKiwoomViewRank(config)
+      .catch((error) => console.warn("collector: kiwoom view rank failed", error instanceof Error ? error.message : error));
+  }, 20_000);
+
   // 美 발언·지정학 뉴스(10/24). 장 시간과 상관없이 돕니다 -- 트럼프 글은 한국
   // 새벽에 몰립니다. 받는 것은 늘, 보내는 것은 notifyGeoNews가 07:00~24:00로 거릅니다.
   const geoNewsTick = () => {
@@ -2172,5 +2176,6 @@ export function startMarketCollector(config) {
     clearInterval(hotWatchIntervalId);
     clearInterval(newsIntervalId);
     clearInterval(geoNewsIntervalId);
+    clearInterval(kiwoomIntervalId);
   };
 }
