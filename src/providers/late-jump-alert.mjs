@@ -109,6 +109,47 @@ export async function loadLateJumps(config, day) {
   return jumps;
 }
 
+/*
+ * 창이 끝나면(15:19~15:40) 하루 한 줄을 남깁니다. 12/07은 알림 0건이었는데 조건을 아무도 못 넘은
+ * 건지 고장인지 로그로 구분이 안 됐습니다. 보낸 건수와 그날 가장 컸던 6분 상승을 같이 적습니다.
+ */
+let summaryDay = null;
+
+export async function logLateJumpDay(config, minute) {
+  if (minute < stopMinute || minute >= 15 * 60 + 40) return;
+
+  const day = sessionDate("KR");
+
+  if (summaryDay === day) return;
+
+  summaryDay = day;
+
+  const { rows } = await query(config, `
+    WITH s AS (
+      SELECT symbol, observed_at, change_rate::float8 AS cr, turnover::float8 AS tv,
+             min(change_rate::float8) OVER w AS cr0, min(turnover::float8) OVER w AS tv0
+        FROM market_price_samples
+       WHERE market = 'KR' AND session_date = $1::date AND source LIKE 'kis:krx%'
+         AND observed_at >= ($1::date + time '14:24') AT TIME ZONE 'Asia/Seoul'
+         AND observed_at < ($1::date + time '15:19') AT TIME ZONE 'Asia/Seoul'
+      WINDOW w AS (PARTITION BY symbol ORDER BY observed_at
+                   RANGE BETWEEN interval '6 minutes' PRECEDING AND interval '30 seconds' PRECEDING))
+    SELECT s.symbol, u.name, s.cr, s.cr0, s.tv - s.tv0 AS added, s.observed_at,
+           (SELECT count(DISTINCT symbol) FROM s) AS scanned
+      FROM s LEFT JOIN kr_daily_universe u ON u.symbol = s.symbol
+       AND u.session_date = (SELECT max(session_date) FROM kr_daily_universe WHERE session_date < $1::date)
+     WHERE s.cr0 IS NOT NULL AND s.tv - s.tv0 >= 500000000
+       AND s.observed_at >= ($1::date + time '14:30') AT TIME ZONE 'Asia/Seoul'
+     ORDER BY s.cr - s.cr0 DESC LIMIT 1`, [day]);
+  const sent = await loadAlertSent(config, kind, day);
+  const top = rows[0];
+  const best = top
+    ? `가장 큰 6분 상승(거래 5억↑) ${top.name ?? top.symbol} ${Number(top.cr0).toFixed(1)}→${Number(top.cr).toFixed(1)}% (+${eok(top.added)}, ${clock(top.observed_at)}) · 표본 ${top.scanned}종목`
+    : "14:30 뒤 정규장 표본 없음 — 수집 확인";
+
+  console.log(`late jump · ${day} 창 끝 · 보낸 ${sent.size}건 · ${best} · 문턱 +${minJump}%p·+${minRate}%·${eok(minAddedTurnover)}`);
+}
+
 const eok = (value) => `${Math.round((value ?? 0) / 1e8).toLocaleString("ko-KR")}억`;
 const clock = (date) => new Date(date).toLocaleTimeString("ko-KR", { hour: "2-digit", hour12: false, minute: "2-digit", timeZone: "Asia/Seoul" });
 

@@ -139,5 +139,22 @@ line("마지막", newsRow.last ? new Date(newsRow.last).toISOString() : "없음"
 
 if (newsRow.recent === 0) console.log("  최근 2시간 적재가 없습니다 — 백엔드가 떠 있는지 확인하세요.");
 
+// 키움 조회순위(2026-12-07). 키움은 허용 IP 에서만 받으므로, 집 공인 IP 가 바뀌면 이것만 조용히 멈춥니다.
+const kiwoom = await query(config, `
+  SELECT count(DISTINCT (query_type, source_time))::int AS boards, max(observed_at) AS last
+    FROM kr_view_rank WHERE session_date = $1::date`, [day]).catch(() => ({ rows: [{ boards: 0, last: null }] }));
+const kiwoomRow = kiwoom.rows[0];
+const kiwoomAge = kiwoomRow.last ? Math.round((now - new Date(kiwoomRow.last)) / 60_000) : null;
+
+console.log("\n키움 조회순위 (평일 08:00~20:00)");
+line("오늘 판", `${kiwoomRow.boards}판`, kiwoomAge === null ? "없음" : `마지막 ${kiwoomAge}분 전`);
+
+if (!config.kiwoom?.appKey) {
+  console.log("  KIWOOM_API_KEY 가 없습니다 — 백엔드 .env 를 확인하세요.");
+} else if ((kiwoomAge === null || kiwoomAge > 15) && seoulMinuteNow(now) >= 8 * 60 + 15 && seoulMinuteNow(now) < 20 * 60
+  && ![0, 6].includes(new Date(now.getTime() + 9 * 3_600_000).getUTCDay())) {
+  console.log("  15분 넘게 새 판이 없습니다(08:15~20:00이면 이상) — 키움 허용 IP 가 지금 공인 IP 와 같은지, 서버 로그의 'kiwoom view rank failed' 를 확인하세요.");
+}
+
 console.log("");
 process.exit(0);

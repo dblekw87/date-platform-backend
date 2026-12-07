@@ -29,7 +29,7 @@ import { notifyContracts } from "./providers/contract-alert.mjs";
 import { notifyCloseBet } from "./providers/close-bet-alert.mjs";
 import { notifyEveningMaterial } from "./providers/evening-material-alert.mjs";
 import { notifyAfterSurges } from "./providers/after-surge-alert.mjs";
-import { notifyLateJumps } from "./providers/late-jump-alert.mjs";
+import { logLateJumpDay, notifyLateJumps } from "./providers/late-jump-alert.mjs";
 import { notifyMorningThemes } from "./providers/morning-theme-alert.mjs";
 import { notifyUsThemes } from "./providers/us-theme-alert.mjs";
 import { notifyIntradayThemes } from "./providers/intraday-theme-alert.mjs";
@@ -1369,6 +1369,18 @@ function startMorningCatchUp(config, minute) {
     // 같은 날의 1분 봉(2026-12-04). 표본이 빈 시간(꺼짐·KIS 장애)을 KIS 분봉으로
     // 메웁니다. 07:00 채점은 이 표를 안 쓰므로 창을 넘겨도 됩니다(600종목 · 약 15분).
     const minuteTargets = await loadMinuteBarTargets(config, target);
+    // 주말·휴장 다음 아침엔 같은 날을 또 받습니다 -- 12/04분 28만 봉을 토·일·월 세 번 받았습니다
+    // (각 약 15분, KIS 600요청). 이미 대상의 90% 넘게 차 있으면 건너뜁니다.
+    const { rows: [have] } = await query(config,
+      "SELECT count(DISTINCT symbol)::int AS n FROM kr_minute_bars WHERE session_date = $1::date AND symbol = ANY($2)",
+      [target, minuteTargets]);
+
+    if (minuteTargets.length && have.n >= minuteTargets.length * 0.9) {
+      console.log(`collector: catch-up · ${target} · minute bars already there for ${have.n}/${minuteTargets.length} symbols - skipped`);
+
+      return;
+    }
+
     const minuteBars = await collectKrMinuteBars(config, minuteTargets, {
       day: target, log: (message) => console.log(`collector: catch-up ${message}`)
     });
@@ -1897,6 +1909,9 @@ export function startMarketCollector(config) {
         // 14:30~15:18. 몇 분 만에 튄 종목을 기사 없이도 바로(12/04 한국정보인증 15:02 급등 → 기사 15:17).
         notifyLateJumps(config, { minute, url: config.publicSiteUrl })
           .catch((error) => console.warn("collector: late jump alert failed", error instanceof Error ? error.message : error));
+        // 15:19~15:40 한 줄: 보낸 건수와 그날 가장 큰 6분 상승(0건이 정상인지 보려고, 12/07).
+        logLateJumpDay(config, minute)
+          .catch((error) => console.warn("collector: late jump summary failed", error instanceof Error ? error.message : error));
         // 15:50~19:55, 3분마다. 낮에 조용하다 저녁 NXT에서 뛴 종목(12/02 코나아이 17:42 VI → 다음날 상한가).
         notifyAfterSurges(config, { minute, url: config.publicSiteUrl })
           .catch((error) => console.warn("collector: after surge alert failed", error instanceof Error ? error.message : error));
