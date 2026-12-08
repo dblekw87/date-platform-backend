@@ -63,19 +63,23 @@ export async function notifyLateJumps(config, { minute, url } = {}) {
 
 export async function loadLateJumps(config, day) {
   // 정규장 표본만(kis:krx*), 저녁 책(kis:krx:after는 없음 -- 저녁 J는 kis:after:krx) 제외.
+  // 가져오는 창은 13분입니다. 6분 간격으로만 찍히는 종목은 최신 표본이 몇 분 전일 수 있어,
+  // 7분만 가져오면 그 앞 6분의 기준가가 창 밖으로 빠졌습니다(12/08 한싹 14:53 +5.1 → 14:59 +16.4,
+  // 윈스테크넷 14:37 +7.6 → 14:43 +19.5 둘 다 놓침). 기준 6분은 여전히 최신 표본 기준이고,
+  // 최신 표본이 7분보다 오래된 종목은 latest 에서 걸러 옛 급등을 늦게 보내지 않습니다.
   const { rows } = await query(config, `
     WITH s AS (
       SELECT symbol, observed_at, change_rate::float8 AS cr, turnover::float8 AS tv
         FROM market_price_samples
        WHERE market = 'KR' AND session_date = $1::date AND source LIKE 'kis:krx%'
-         AND observed_at >= now() - interval '7 minutes'),
+         AND observed_at >= now() - interval '13 minutes'),
     latest AS (
       SELECT DISTINCT ON (symbol) symbol, observed_at, cr, tv FROM s ORDER BY symbol, observed_at DESC),
     base AS (
       SELECT l.symbol, l.cr, l.tv,
              (SELECT min(b.cr) FROM s b WHERE b.symbol = l.symbol AND b.observed_at BETWEEN l.observed_at - interval '6 minutes' AND l.observed_at - interval '30 seconds') AS cr0,
              (SELECT min(b.tv) FROM s b WHERE b.symbol = l.symbol AND b.observed_at BETWEEN l.observed_at - interval '6 minutes' AND l.observed_at - interval '30 seconds') AS tv0
-        FROM latest l WHERE l.cr >= $2)
+        FROM latest l WHERE l.cr >= $2 AND l.observed_at >= now() - interval '7 minutes')
     SELECT b.symbol, u.name, b.cr, b.cr0, b.tv - b.tv0 AS added, b.tv, u.market_cap::float8 AS market_cap
       FROM base b
       JOIN kr_daily_universe u ON u.symbol = b.symbol
