@@ -563,10 +563,11 @@ function startSeenSample(config) {
     const recorded = await loadSessionSymbols(config, { market: "KR", sessionDate: day });
     // 프리마켓에는 어제 신호 종목도 묻습니다 -- 오늘 팔 것들이라 순위에 없어도
     // 08시 가격이 있어야 "08시 매도 vs 09:05 매도"를 잴 수 있습니다. 한 번 찍히면
-    // 위 목록에 들어가 정규장에도 계속 따라갑니다. NXT에 없는 종목은 답이 없을 뿐입니다.
-    const holds = venue === "NX"
-      ? await loadOvernightHoldSymbols(config, { sessionDate: day }).catch(() => [])
-      : [];
+    // 위 목록에 들어가 정규장에도 계속 따라갑니다. NXT에 없는 종목은 프리에 답이 없어
+    // 목록에 못 들어갔고, 그래서 정규장에서도 묻지 않았습니다(12/09 금호전기 — 사용자 보유인데
+    // 장중 표본 0, 7,100 고점을 못 봄; 어제 신호 204종목 중 33개가 하루 종일 빠짐).
+    // 그래서 정규장에도 묻습니다. 한 번 찍히면 recorded 에 들어가니 늘어나는 건 첫 회뿐입니다.
+    const holds = await loadOvernightHoldSymbols(config, { sessionDate: day }).catch(() => []);
     const symbols = [...new Set([...recorded, ...holds])];
 
     if (symbols.length === 0) return;

@@ -592,6 +592,10 @@ export async function loadOvernightHoldSymbols(config, { sessionDate }) {
     WHERE session_date = (
       SELECT max(session_date) FROM kr_signal_outcomes WHERE session_date < $1::date
     )
+    -- The user's own trades are held past one night (금호전기 bought 12/08, still
+    -- held 12/10), so a week of them stays in until an exit price is written.
+    OR (kind LIKE 'user%' AND exit_price IS NULL
+        AND session_date >= $1::date - 7 AND session_date < $1::date)
     ORDER BY symbol
   `, [sessionDate]);
 

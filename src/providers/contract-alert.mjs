@@ -167,7 +167,12 @@ export function contractMessage({ filedAt, name, quote, symbol, title }, parsed)
   const amount = parsed?.amount ? Number(parsed.amount.replace(/[^\d]/g, "")) : null;
   const cap = quote?.marketCap ?? null;
   const head = [`${tag} ${name} ${symbol}`];
+  // 매출대비는 본문 아래쪽에만 있어 휴대폰 미리보기에 안 보였습니다(12/09 AP위성 44%를 사용자가
+  // 따로 물음). 첫 줄로 올립니다. 30% 이상 칸은 다음 시가 중앙 +0.70%p(70건), 10% 미만은
+  // +0.12%p(139건) -- 12/09 측정, 신규 계약만, 다음 종가에선 칸 차이가 거의 없습니다.
+  const sales = Number.parseFloat(String(parsed?.salesRatio ?? "").replace(/,/g, ""));
 
+  if (Number.isFinite(sales) && sales > 0) head.push(`매출의 ${sales >= 10 ? Math.round(sales) : sales.toFixed(1)}%${sales >= 30 && !cancel ? " (큰 계약)" : ""}`);
   if (cap) head.push(`시총 ${won(cap)}`);
   if (quote?.rate != null && Number.isFinite(quote.rate)) head.push(`지금 ${quote.rate > 0 ? "+" : ""}${quote.rate.toFixed(2)}%`);
 
