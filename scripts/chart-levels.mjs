@@ -111,5 +111,6 @@ for (const [key, volume] of [...buckets.entries()].sort((a, b) => b[1] - a[1]).s
   console.log(`  ${won(from).padStart(8)} ~ ${won(from + step).padStart(8)}  ${((volume / total) * 100).toFixed(0).padStart(3)}%  ${where}`);
 }
 
-console.log("\n신호 아님: 이평선·눌림·둥근 가격은 다음날을 가르지 못했습니다(memory). 위치를 보는 용도입니다.\n");
+console.log("\n참고: 이평선·눌림·둥근 가격은 다음날을 가르지 못했습니다. 대량 거래일 고가 재시험은 5일 안 돌파 37%(평범한 고점 45%),");
+console.log("      5일 중앙 −1.73(평범한 고점 −0.26) — 물린 자리는 덜 뚫립니다(12/09 측정, 변동성 통제 안 함).\n");
 process.exit(0);
