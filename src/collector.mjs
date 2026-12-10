@@ -35,6 +35,7 @@ import { notifyUsThemes } from "./providers/us-theme-alert.mjs";
 import { notifyIntradayThemes } from "./providers/intraday-theme-alert.mjs";
 import { sampleKisNews } from "./providers/kis-news.mjs";
 import { sampleKiwoomViewRank } from "./providers/kiwoom-view-rank.mjs";
+import { collectVenueInvestorFlow } from "./providers/kiwoom-investor-flow.mjs";
 import { runShadowTrades } from "./shadow/shadow-trades.mjs";
 import { notifySectorFollowers } from "./providers/sector-follower.mjs";
 import { notifyOffHighCloseBet } from "./providers/offhigh-close-bet.mjs";
@@ -1439,6 +1440,31 @@ const disclosureSweepMinute = 20 * 60 + 10;
 let disclosureRunning = false;
 let disclosureSweepDay = null;
 
+// 20:15 -- NXT 애프터(~20:00)가 끝나고 공시 전체 훑기(20:10) 뒤. 거래소별 투자자 순매수를
+// 키움에서 받습니다(providers/kiwoom-investor-flow.mjs). 장 시간 틱이 20시에 멈추므로 공시와
+// 같은 상시 타이머에 둡니다. 휴장일엔 그날 표본이 없어 묻는 종목이 0입니다.
+const venueFlowMinute = 20 * 60 + 15;
+let venueFlowDay = null;
+let venueFlowRunning = false;
+
+function startVenueInvestorFlow(config, minute, weekend) {
+  const day = sessionDate("KR");
+
+  if (weekend || venueFlowRunning || venueFlowDay === day || minute < venueFlowMinute) return;
+
+  venueFlowDay = day;
+  venueFlowRunning = true;
+
+  collectVenueInvestorFlow(config, day, { log: (message) => console.log(`collector: ${message}`) })
+    .catch((error) => {
+      venueFlowDay = null;
+      console.warn("collector: venue investor flow failed", error instanceof Error ? error.message : error);
+    })
+    .finally(() => {
+      venueFlowRunning = false;
+    });
+}
+
 /**
  * 국내 공시. 장중 사건이 몇 시에 벌어졌는지를 남기는 유일한 기록입니다.
  *
@@ -1852,6 +1878,8 @@ export function startMarketCollector(config) {
     const { minute, weekday } = seoulMinute(new Date());
     const weekend = weekday === "Sat" || weekday === "Sun";
     const open = minute >= disclosureOpenMinute && minute < disclosureCloseMinute;
+
+    startVenueInvestorFlow(config, minute, weekend);
 
     if (!weekend && minute >= disclosureSweepMinute && disclosureSweepDay !== sessionDate("KR")) {
       disclosureSweepDay = sessionDate("KR");

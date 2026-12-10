@@ -71,18 +71,33 @@ export function parseContract(cells) {
     result.correctionReason = reason.value;
 
     const head = cells.indexOf("정정후");
+    // 본문은 "1. 판매ㆍ공급계약 구분"(또는 해지 양식의 첫 칸)에서 시작합니다. 같은 이름이 정정 표에도
+    // 나올 수 있어 마지막 것을 씁니다. 전에는 정정 표 항목이 숫자로 시작하지 않으면("계약금액(원)")
+    // 표가 끝났다고 보고 멈춰서, 본문 값을 찾을 때 정정 표의 **정정전** 값을 집었습니다
+    // (12/10 금호건설 함안복합: 정정전 1,253.3억·6.55%를 알림·기록에 씀, 정답 1,258.2억·6.57%).
+    const bodyKeys = ["판매ㆍ공급계약 구분", "판매ㆍ공급계약 해지내용", "판매ㆍ공급계약 해지 내용"].map(labelKey);
+    let bodyIndex = -1;
+
+    cells.forEach((cell, at) => {
+      if (at > head && bodyKeys.includes(labelKey(cell))) bodyIndex = at;
+    });
+
+    const found = bodyIndex > head;
     const changes = [];
     let index = head + 1;
 
-    // 정정 표는 항목·정정전·정정후 세 칸씩입니다. 항목 칸이 "2. 계약내역 - ..." 꼴이
-    // 아니면 표가 끝난 것입니다.
-    while (head >= 0 && index + 2 < cells.length && /^\d+\s*\./.test(cells[index])) {
-      changes.push({ after: cells[index + 2], before: cells[index + 1], item: cells[index] });
+    // 정정 표는 항목·정정전·정정후 세 칸씩입니다("2.계약내역 | - | -" 같은 머리 줄 포함).
+    // 본문 첫 칸을 못 찾은 양식은 예전 규칙(항목이 숫자로 시작하는 동안)으로 표 끝을 정합니다.
+    while (head >= 0 && index + 2 < (found ? bodyIndex : cells.length) && (found || /^\d+\s*\./.test(cells[index]))) {
+      if (!(cells[index + 1] === "-" && cells[index + 2] === "-")) {
+        changes.push({ after: cells[index + 2], before: cells[index + 1], item: cells[index] });
+      }
+
       index += 3;
     }
 
     result.changes = changes;
-    bodyStart = Math.max(index, 0);
+    bodyStart = found ? bodyIndex : Math.max(index, 0);
   }
 
   const pick = (labels) => valueAfter(cells, labels, bodyStart)?.value ?? null;
