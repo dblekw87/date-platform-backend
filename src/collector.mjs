@@ -36,6 +36,7 @@ import { notifyIntradayThemes } from "./providers/intraday-theme-alert.mjs";
 import { sampleKisNews } from "./providers/kis-news.mjs";
 import { sampleKiwoomViewRank } from "./providers/kiwoom-view-rank.mjs";
 import { collectVenueInvestorFlow } from "./providers/kiwoom-investor-flow.mjs";
+import { collectNxtEligibility } from "./providers/kiwoom-nxt-list.mjs";
 import { runShadowTrades } from "./shadow/shadow-trades.mjs";
 import { notifySectorFollowers } from "./providers/sector-follower.mjs";
 import { notifyOffHighCloseBet } from "./providers/offhigh-close-bet.mjs";
@@ -1447,6 +1448,24 @@ const venueFlowMinute = 20 * 60 + 15;
 let venueFlowDay = null;
 let venueFlowRunning = false;
 
+// 07:35 -- NXT 프리(08:00) 전에 그날 NXT 거래 가능 종목을 받아 둡니다(providers/kiwoom-nxt-list.mjs).
+const nxtListMinute = 7 * 60 + 35;
+let nxtListDay = null;
+
+function startNxtList(config, minute, weekend) {
+  const day = sessionDate("KR");
+
+  if (weekend || nxtListDay === day || minute < nxtListMinute || minute >= 20 * 60) return;
+
+  nxtListDay = day;
+
+  collectNxtEligibility(config, day, { log: (message) => console.log(`collector: ${message}`) })
+    .catch((error) => {
+      nxtListDay = null;
+      console.warn("collector: nxt list failed", error instanceof Error ? error.message : error);
+    });
+}
+
 function startVenueInvestorFlow(config, minute, weekend) {
   const day = sessionDate("KR");
 
@@ -1880,6 +1899,7 @@ export function startMarketCollector(config) {
     const open = minute >= disclosureOpenMinute && minute < disclosureCloseMinute;
 
     startVenueInvestorFlow(config, minute, weekend);
+    startNxtList(config, minute, weekend);
 
     if (!weekend && minute >= disclosureSweepMinute && disclosureSweepDay !== sessionDate("KR")) {
       disclosureSweepDay = sessionDate("KR");

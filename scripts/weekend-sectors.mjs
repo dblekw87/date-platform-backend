@@ -71,8 +71,9 @@ function lastUsClose() {
   return null;
 }
 
-async function baseAt(coin, at) {
-  const candles = await post({ req: { coin: `xyz:${coin}`, endTime: at + 3_600_000, interval: "1h", startTime: at - 3 * 3_600_000 }, type: "candleSnapshot" });
+// 코인은 메인 무기한 선물이라 xyz: 접두가 없습니다.
+async function baseAt(coin, at, prefix = "xyz:") {
+  const candles = await post({ req: { coin: `${prefix}${coin}`, endTime: at + 3_600_000, interval: "1h", startTime: at - 3 * 3_600_000 }, type: "candleSnapshot" });
   const before = (candles ?? []).filter((candle) => candle.T <= at + 60_000).at(-1);
 
   return before ? Number(before.c) : null;
@@ -126,6 +127,21 @@ for (const row of rows) {
   console.log(`${signed(row.median).padStart(8)}  ${row.name} (${row.moves.length})${ends}  → 국내: ${row.korea}`);
   if (detail) console.log(`          ${row.moves.map((move) => `${move.coin} ${signed(move.change)}`).join(" · ")}`);
 }
+
+// 12/10 사용자 승인: 같은 기준(금요일 미국 종가) 대비 BTC·ETH 한 줄. 12/11 BTC −6.6 같은 밤엔
+// 코인주(us-to-kr-crypto: 미국 코인주보다 BTC 자체가 낫다)를 같이 봐야 합니다.
+const coinMids = await post({ type: "allMids" }).catch(() => ({}));
+const coins = [];
+
+for (const coin of ["BTC", "ETH"]) {
+  const now = Number(coinMids?.[coin]);
+  const then = Number.isFinite(now) ? await baseAt(coin, base, "").catch(() => null) : null;
+
+  if (then) coins.push(`${coin} ${Math.round(now).toLocaleString("en-US")} ${signed((now / then - 1) * 100)}`);
+}
+
+if (coins.length) console.log(`
+코인(같은 기준 대비, 하이퍼리퀴드 무기한) ${coins.join(" · ")}  → 국내: 코인주(지분·발행 쪽)`);
 
 const korea = ["SMSN", "SKHX", "HYUNDAI"].filter((coin) => mark.has(coin));
 
