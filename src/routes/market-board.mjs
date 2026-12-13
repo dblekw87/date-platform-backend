@@ -846,9 +846,6 @@ export async function getMarketBoard(config, { includeRawPayloads = false } = {}
         // hours old while the stocks it names are moving.
         usPremarketMovers: (await loadUsPremarketMovers(config)).movers,
         usOvernightGainers: await loadUsOvernightGainers(config).catch(() => []),
-    // Tokens and the KOSPI200 night future since the last KR close (12/13). The 07:30 cloud
-    // briefing reads them from the snapshot; it cannot reach the DB.
-    offHoursMarks: await loadOffHoursMarks(config).catch(() => null),
         offHoursMarks: await loadOffHoursMarks(config).catch(() => null),
         usSectorMap: await loadUsSectorMap().catch(() => null),
         usSectorRanking: await usSectorRanking(config).catch(() => []),
@@ -968,6 +965,9 @@ export async function getMarketBoard(config, { includeRawPayloads = false } = {}
     // The last US regular session's biggest gainers, off our own samples. The
     // 07:30 cloud briefing reads them from the snapshot; it cannot reach the DB.
     usOvernightGainers: await loadUsOvernightGainers(config).catch(() => []),
+    // Tokens and the KOSPI200 night future since the last KR close (12/13). The 07:30 cloud
+    // briefing reads them from the snapshot; it cannot reach the DB.
+    offHoursMarks: await loadOffHoursMarks(config).catch(() => null),
     // The sector map image the collector draws once per US session; null until
     // the first one exists.
     usSectorMap: await loadUsSectorMap().catch(() => null),
