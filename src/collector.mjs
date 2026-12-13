@@ -37,6 +37,7 @@ import { sampleKisNews } from "./providers/kis-news.mjs";
 import { sampleKiwoomViewRank } from "./providers/kiwoom-view-rank.mjs";
 import { collectVenueInvestorFlow } from "./providers/kiwoom-investor-flow.mjs";
 import { collectNxtEligibility } from "./providers/kiwoom-nxt-list.mjs";
+import { sampleHyperliquid } from "./providers/hyperliquid.mjs";
 import { runShadowTrades } from "./shadow/shadow-trades.mjs";
 import { notifySectorFollowers } from "./providers/sector-follower.mjs";
 import { notifyOffHighCloseBet } from "./providers/offhigh-close-bet.mjs";
@@ -1448,6 +1449,27 @@ const venueFlowMinute = 20 * 60 + 15;
 let venueFlowDay = null;
 let venueFlowRunning = false;
 
+// 하이퍼리퀴드 주식 토큰·코인 -- 15분마다, 주말·밤 포함(providers/hyperliquid.mjs). 실물 장이 닫힌 동안의
+// 유일한 값이라 장 시간과 무관하게 돌립니다. 15분 경계에 맞춰 찍어 시각끼리 비교하기 쉽게 합니다.
+const hyperliquidIntervalMs = 15 * 60_000;
+let hyperliquidSlot = null;
+let hyperliquidRunning = false;
+
+function startHyperliquid(config) {
+  const slot = Math.floor(Date.now() / hyperliquidIntervalMs);
+
+  if (hyperliquidRunning || hyperliquidSlot === slot) return;
+
+  hyperliquidSlot = slot;
+  hyperliquidRunning = true;
+
+  sampleHyperliquid(config, { at: new Date(slot * hyperliquidIntervalMs) })
+    .catch((error) => console.warn("collector: hyperliquid sample failed", error instanceof Error ? error.message : error))
+    .finally(() => {
+      hyperliquidRunning = false;
+    });
+}
+
 // 07:35 -- NXT 프리(08:00) 전에 그날 NXT 거래 가능 종목을 받아 둡니다(providers/kiwoom-nxt-list.mjs).
 const nxtListMinute = 7 * 60 + 35;
 let nxtListDay = null;
@@ -1900,6 +1922,7 @@ export function startMarketCollector(config) {
 
     startVenueInvestorFlow(config, minute, weekend);
     startNxtList(config, minute, weekend);
+    startHyperliquid(config);
 
     if (!weekend && minute >= disclosureSweepMinute && disclosureSweepDay !== sessionDate("KR")) {
       disclosureSweepDay = sessionDate("KR");
