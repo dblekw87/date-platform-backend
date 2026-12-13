@@ -19,7 +19,7 @@ import { query } from "../db/client.mjs";
 
 const spacingMs = 340;
 
-function toNumber(value) {
+export function toNumber(value) {
   const text = String(value ?? "").replace(/,/g, "").trim();
 
   if (!text) return null;
@@ -27,6 +27,13 @@ function toNumber(value) {
   const number = Number(text);
 
   return Number.isFinite(number) ? number : null;
+}
+
+/* 한투 기준 외국인(= 키움 외국인 + 기타외국인 natfor). 2026-12-10 실측. */
+export function foreignTotal(row) {
+  const foreign = toNumber(row.frgnr_invsr);
+
+  return foreign === null ? null : foreign + (toNumber(row.natfor) ?? 0);
 }
 
 async function fetchRow(config, code, day) {
@@ -67,14 +74,14 @@ export async function collectVenueInvestorFlow(config, day, { log = () => {} } =
         if (row) {
           await query(config, `
             INSERT INTO kr_investor_flow_venue
-              (symbol, session_date, venue, close, volume, turnover_mil, individual_qty, foreign_qty, institution_qty, raw, fetched_at)
-            VALUES ($1, $2::date, $3, $4, $5, $6, $7, $8, $9, $10, now())
+              (symbol, session_date, venue, close, volume, turnover_mil, individual_qty, foreign_qty, foreign_total_qty, institution_qty, raw, fetched_at)
+            VALUES ($1, $2::date, $3, $4, $5, $6, $7, $8, $9, $10, $11, now())
             ON CONFLICT (symbol, session_date, venue) DO UPDATE SET
               close = EXCLUDED.close, volume = EXCLUDED.volume, turnover_mil = EXCLUDED.turnover_mil,
-              individual_qty = EXCLUDED.individual_qty, foreign_qty = EXCLUDED.foreign_qty,
+              individual_qty = EXCLUDED.individual_qty, foreign_qty = EXCLUDED.foreign_qty, foreign_total_qty = EXCLUDED.foreign_total_qty,
               institution_qty = EXCLUDED.institution_qty, raw = EXCLUDED.raw, fetched_at = now()`,
           [symbol, day, venue, Math.abs(toNumber(row.cur_prc) ?? 0) || null, toNumber(row.acc_trde_qty), toNumber(row.acc_trde_prica),
-            toNumber(row.ind_invsr), toNumber(row.frgnr_invsr), toNumber(row.orgn), row]);
+            toNumber(row.ind_invsr), toNumber(row.frgnr_invsr), foreignTotal(row), toNumber(row.orgn), row]);
           saved += 1;
         }
       } catch (error) {

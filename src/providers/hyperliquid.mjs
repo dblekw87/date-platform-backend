@@ -82,3 +82,95 @@ export async function sampleHyperliquid(config, { at = new Date() } = {}) {
 
   return { saved: rows.length };
 }
+
+/**
+ * 아침 브리핑용 "장 밖 시세" -- 마지막 국내 정규장 마감(15:30) 뒤로 토큰·야간선물이 얼마나 움직였나.
+ *
+ * 2026-12-13 사용자 승인: 07:30 클라우드 브리핑에 넣기. 클라우드는 DB 에 못 닿으니 스냅샷(board.json)
+ * 키로 내보냅니다. 토큰 값은 달러라, 국내 종가 × (1 + 토큰 등락)으로 원화 가늠값을 같이 줍니다.
+ * 실측(12/13): 주말 방향이 월요일 시가와 같았던 비율 KR200 7/8·삼성 8/8·하닉 7/8 -- 크기는 다를 수 있음.
+ */
+const offHoursCoins = [
+  { coin: "KR200", label: "코스피200 토큰" },
+  { coin: "SMSN", krSymbol: "005930", label: "삼성전자 토큰" },
+  { coin: "SKHX", krSymbol: "000660", label: "SK하이닉스 토큰" },
+  { coin: "HYUNDAI", krSymbol: "005380", label: "현대차 토큰" },
+  { coin: "SP500", label: "S&P500 토큰" },
+  { coin: "XYZ100", label: "나스닥100 토큰" },
+  { coin: "BTC", label: "비트코인" }
+];
+
+const closeOpenCache = new Map();
+
+export async function loadOffHoursMarks(config) {
+  const { rows: [session] } = await query(config, `
+    SELECT max(session_date)::text AS day FROM kr_daily_bars WHERE close > 0`);
+
+  if (!session?.day) return null;
+
+  const closeAt = `${session.day} 15:30:00+09`;
+  const { rows } = await query(config, `
+    SELECT c.coin, base.mark::float8 AS base, last.mark::float8 AS last, last.observed_at
+      FROM unnest($1::text[]) AS c(coin)
+      CROSS JOIN LATERAL (SELECT mark FROM hl_token_samples WHERE coin = c.coin AND observed_at <= $2::timestamptz
+                           ORDER BY observed_at DESC LIMIT 1) base
+      CROSS JOIN LATERAL (SELECT mark, observed_at FROM hl_token_samples WHERE coin = c.coin
+                           ORDER BY observed_at DESC LIMIT 1) last`, [offHoursCoins.map((item) => item.coin), closeAt]);
+  const { rows: closes } = await query(config, `
+    SELECT symbol, close::float8 AS close FROM kr_daily_bars
+     WHERE session_date = $1::date AND symbol = ANY($2::text[])`,
+  [session.day, offHoursCoins.flatMap((item) => (item.krSymbol ? [item.krSymbol] : []))]);
+  const closeBy = new Map(closes.map((row) => [row.symbol, row.close]));
+
+  // 마감 무렵 표본이 없으면(수집기가 꺼져 있었거나 첫 주) 거래소 15분봉의 15:30 시가로 메웁니다.
+  if (rows.length < offHoursCoins.length) {
+    const start = new Date(closeAt).getTime();
+
+    for (const item of offHoursCoins.filter((candidate) => !rows.some((row) => row.coin === candidate.coin))) {
+      const name = item.coin === "BTC" ? "BTC" : `xyz:${item.coin}`;
+      const key = `${item.coin}@${start}`;
+
+      // 보드는 틱마다 다시 만들어지므로 한 번 받은 시가는 기억해 둡니다.
+      if (!closeOpenCache.has(key)) {
+        const candles = await post({ req: { coin: name, endTime: start + 15 * 60_000, interval: "15m", startTime: start }, type: "candleSnapshot" })
+          .catch(() => []);
+
+        closeOpenCache.set(key, num(candles?.[0]?.o));
+      }
+
+      const { rows: [last] } = await query(config, `
+        SELECT mark::float8 AS mark, observed_at FROM hl_token_samples WHERE coin = $1 ORDER BY observed_at DESC LIMIT 1`, [item.coin]);
+      const base = closeOpenCache.get(key);
+
+      if (base && last) rows.push({ base, coin: item.coin, last: last.mark, observed_at: last.observed_at });
+    }
+  }
+
+  const { rows: [night] } = await query(config, `
+    SELECT observed_at, price::float8 AS price, base_price::float8 AS base, change_rate::float8 AS rate
+      FROM kr_night_futures WHERE observed_at > $1::timestamptz ORDER BY observed_at DESC LIMIT 1`, [closeAt]);
+
+  return {
+    krCloseDay: session.day,
+    nightFuture: night
+      ? { changeRate: night.rate, dayClose: night.base, observedAt: new Date(night.observed_at).toISOString(), price: night.price }
+      : null,
+    tokens: offHoursCoins.flatMap((item) => {
+      const row = rows.find((candidate) => candidate.coin === item.coin);
+
+      if (!row || !(row.base > 0)) return [];
+
+      const changeRate = Number(((row.last / row.base - 1) * 100).toFixed(2));
+      const krClose = item.krSymbol ? closeBy.get(item.krSymbol) ?? null : null;
+
+      return [{
+        changeRate,
+        coin: item.coin,
+        krClose,
+        krEstimate: krClose ? Math.round(krClose * (1 + changeRate / 100)) : null,
+        label: item.label,
+        observedAt: new Date(row.observed_at).toISOString()
+      }];
+    })
+  };
+}

@@ -2,6 +2,7 @@ import { loadAlertSent, markAlertSent } from "./alert-sent.mjs";
 import { classifyDisclosure, isMachineHeadline, isReasonHeadline, mentionsBadNews } from "./overnight-classify.mjs";
 import { loadCloseBetCandidates } from "./close-bet.mjs";
 import { loadFuturesGapLine } from "./futures-gap.mjs";
+import { loadKrBreadth } from "./kis.mjs";
 import { loadKrPriceCeilings } from "./kr-daily-bars.mjs";
 import { notify, notifyConfigured } from "./notify.mjs";
 import { query } from "../db/client.mjs";
@@ -87,7 +88,8 @@ export async function notifyCloseBet(config, { minute, url } = {}) {
     const marked = today.map((row) => ({ ...row, ceiling: ceilings.get(row.symbol) ?? null }));
     // 선물·현물 차이 한 줄(11/23 사용자 요청). 못 읽어도 알림은 나갑니다.
     const gapLine = await loadFuturesGapLine(config).catch(() => null);
-    const ok = await notify(config, { text: closeBetMessage(marked, day, { dropped, gapLine, slot: slot.label, total: pool.length }), url });
+    const shape = marketShape(await loadKrBreadth(config).catch(() => null));
+    const ok = await notify(config, { text: closeBetMessage(marked, day, { dropped, gapLine, shape, slot: slot.label, total: pool.length }), url });
 
     if (!ok) return 0;
 
@@ -259,8 +261,33 @@ export function ceilingLine(row) {
  * 수만큼 반복되고, 정작 종목마다 다른 숫자가 그 사이에 파묻힙니다. 화면이
  * groupByTier로 하는 일과 같습니다.
  */
-export function closeBetMessage(candidates, day, { dropped = [], gapLine = null, slot = "15:10", total = candidates.length } = {}) {
-  const lines = [`[종가배팅 ${slot}] ${day} · 재료 있는 ${candidates.length}종목 (중·대형 후보 ${total} 중)`, ...(gapLine ? [gapLine] : []), ""];
+/**
+ * 오늘 장 모양 한 줄(2026-12-13 사용자 승인, memory close-bet-supplement-candidates).
+ *
+ * 12/12 실측(2025-02 ~ 2026-12, 상한가 종가 뺌): 진입일 지수 −0.5%↓·상승 종목 30%↓ 날 중형 플러스
+ * 28~39%, 중·대형 거래대금 300~1000억 칸 28%(29건). 그 밖의 날 중·대형은 45~50% 동전입니다.
+ * 2026-12-14 이후 진입분으로 1월 중순 다시 재는 중이라 "검증 전"을 붙입니다. 후보는 빼지 않고
+ * 표시만 합니다 -- 빼면 채점 표본이 끊깁니다.
+ */
+const weakTurnover = 300e8;
+
+export function marketShape(breadth) {
+  if (!breadth) return null;
+
+  const { kospiRate, upShare } = breadth;
+  const regime = kospiRate <= -0.5 ? "down" : kospiRate >= 0.5 ? "up" : "flat";
+  const head = `📐 오늘 장: 코스피 ${kospiRate >= 0 ? "+" : ""}${kospiRate.toFixed(2)}% · 상승 종목 ${Math.round(upShare)}%`;
+  const read = regime === "down"
+    ? "하락장 날 — 실측 중·대형 다음날 시가 플러스 28~39%, 거래대금 300억↑는 28%"
+    : regime === "up"
+      ? "상승장 날 — 실측 중·대형 플러스 45~50%(동전)"
+      : "보합 날 — 실측 중·대형 플러스 45~50%(동전)";
+
+  return { line: `${head} → ${read} (1월 검증 전 참고)`, regime };
+}
+
+export function closeBetMessage(candidates, day, { dropped = [], gapLine = null, shape = null, slot = "15:10", total = candidates.length } = {}) {
+  const lines = [`[종가배팅 ${slot}] ${day} · 재료 있는 ${candidates.length}종목 (중·대형 후보 ${total} 중)`, ...(gapLine ? [gapLine] : []), ...(shape ? [shape.line] : []), ""];
   const byTier = new Map();
 
   for (const row of candidates) {
@@ -297,6 +324,9 @@ export function closeBetMessage(candidates, day, { dropped = [], gapLine = null,
       const ceiling = ceilingLine(row);
 
       if (ceiling) lines.push(ceiling);
+      if (shape?.regime === "down" && row.turnoverValue >= weakTurnover) {
+        lines.push(`    └ ⚠ 하락장 날 거래대금 ${Math.round(row.turnoverValue / 1e8).toLocaleString("ko-KR")}억 — 300억↑ 칸 실측 플러스 28%(29건, 검증 전)`);
+      }
 
       if (row.material) {
         lines.push(`    재료 ${row.material.kind} ${row.material.at} ${String(row.material.text).slice(0, 70)}`);

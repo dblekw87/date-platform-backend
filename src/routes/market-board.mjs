@@ -21,6 +21,7 @@ import { latestKrSessionDate, loadKrSessionUniverse, loadKrxDayMoney, loadLimitU
 import { loadSymbolCalendarItems } from "../providers/symbol-news.mjs";
 import { loadUsExtendedLeaders } from "../providers/us-extended-leaders.mjs";
 import { loadUsOvernightGainers, usSectorRanking } from "../providers/market-brief-alert.mjs";
+import { loadOffHoursMarks } from "../providers/hyperliquid.mjs";
 import { loadEveningMaterial } from "../providers/material-alert.mjs";
 import { loadMorningThemeBoard } from "../providers/morning-theme-alert.mjs";
 import { loadUsPremarketMovers } from "../providers/premarket.mjs";
@@ -102,6 +103,7 @@ function baseMarketBoardData(providerStatuses) {
     usSurgeCandidates: [],
     usPremarketMovers: [],
     usOvernightGainers: [],
+    offHoursMarks: null,
     usSectorMap: null,
     usSectorRanking: [],
     krEveningMaterial: [],
@@ -844,6 +846,10 @@ export async function getMarketBoard(config, { includeRawPayloads = false } = {}
         // hours old while the stocks it names are moving.
         usPremarketMovers: (await loadUsPremarketMovers(config)).movers,
         usOvernightGainers: await loadUsOvernightGainers(config).catch(() => []),
+    // Tokens and the KOSPI200 night future since the last KR close (12/13). The 07:30 cloud
+    // briefing reads them from the snapshot; it cannot reach the DB.
+    offHoursMarks: await loadOffHoursMarks(config).catch(() => null),
+        offHoursMarks: await loadOffHoursMarks(config).catch(() => null),
         usSectorMap: await loadUsSectorMap().catch(() => null),
         usSectorRanking: await usSectorRanking(config).catch(() => []),
         krEveningMaterial: await loadEveningMaterial(config).catch(() => []),

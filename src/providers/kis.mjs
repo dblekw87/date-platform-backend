@@ -702,6 +702,34 @@ export async function loadKospiNightFuture(config) {
   };
 }
 
+/**
+ * 오늘 장 모양: 코스피 등락과 코스피·코스닥 상승 종목 비율. 지수 TR(FHPUP02100000)이 상승·하락·보합
+ * 종목 수를 같이 줍니다. 15:10 종가배팅 알림 머리 한 줄이 씁니다(2026-12-13 사용자 승인).
+ */
+export async function loadKrBreadth(config) {
+  const token = await getAccessToken(config);
+  const read = async (code) => {
+    const data = await kisFetchJson(kisUrl(config, "/uapi/domestic-stock/v1/quotations/inquire-index-price", {
+      FID_COND_MRKT_DIV_CODE: "U",
+      FID_INPUT_ISCD: code
+    }), { headers: kisHeaders(config, token, "FHPUP02100000"), timeoutMs: 3500 });
+    const output = data?.output ?? {};
+
+    return {
+      down: parseNumeric(output.down_issu_cnt) ?? 0,
+      flat: parseNumeric(output.stnr_issu_cnt) ?? 0,
+      rate: parseNumeric(output.bstp_nmix_prdy_ctrt),
+      up: parseNumeric(output.ascn_issu_cnt) ?? 0
+    };
+  };
+  const [kospi, kosdaq] = await Promise.all([read("0001"), read("1001")]);
+  const total = kospi.up + kospi.down + kospi.flat + kosdaq.up + kosdaq.down + kosdaq.flat;
+
+  if (!total || kospi.rate === null) return null;
+
+  return { kosdaqRate: kosdaq.rate, kospiRate: kospi.rate, upShare: (kospi.up + kosdaq.up) / total * 100 };
+}
+
 async function loadIndexSnapshots(config, token) {
   const results = await Promise.allSettled([
     ...indexQuotes.map((item) => loadIndexQuote(config, token, item)),
