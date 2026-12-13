@@ -675,6 +675,33 @@ async function loadFuturesQuote(config, token, item) {
   };
 }
 
+/**
+ * 코스피200 야간선물(KRX 야간, 18:00~익일 06:00). 2026-12-13 실측: 시장 구분 "CM" + 연결선물 101000 이 야간 값을
+ * 주고, futs_sdpr(기준가)는 그날 주간 종가입니다(12/11 주간 773.60 → 야간 789.00, +1.99%). 주간 "F"와 같은 TR 입니다.
+ */
+export async function loadKospiNightFuture(config) {
+  const token = await getAccessToken(config);
+  const data = await kisFetchJson(kisUrl(config, "/uapi/domestic-futureoption/v1/quotations/inquire-price", {
+    FID_COND_MRKT_DIV_CODE: "CM",
+    FID_INPUT_ISCD: "101000"
+  }), {
+    timeoutMs: 4000,
+    headers: kisHeaders(config, token, "FHMIF10000000")
+  });
+  const row = data?.output1 ?? {};
+  const price = parseNumeric(row.futs_prpr);
+
+  if (!price) return null;
+
+  return {
+    basePrice: parseNumeric(row.futs_sdpr),
+    changeRate: parseNumeric(row.futs_prdy_ctrt),
+    name: String(row.hts_kor_isnm ?? "").trim() || null,
+    price,
+    volume: parseNumeric(row.acml_vol)
+  };
+}
+
 async function loadIndexSnapshots(config, token) {
   const results = await Promise.allSettled([
     ...indexQuotes.map((item) => loadIndexQuote(config, token, item)),

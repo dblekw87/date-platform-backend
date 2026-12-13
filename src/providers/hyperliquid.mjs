@@ -1,4 +1,23 @@
 import { query } from "../db/client.mjs";
+import { loadKospiNightFuture } from "./kis.mjs";
+
+/**
+ * 코스피200 야간선물 표본 -- 하이퍼리퀴드 표본과 같은 15분 칸에 같이 찍습니다(평일 밤만, 호출부가 시간을 거름).
+ * 둘을 같은 시각에 남겨야 "토큰이 야간선물을 얼마나 따라가나"를 잴 수 있습니다.
+ */
+export async function sampleKospiNightFuture(config, { at = new Date() } = {}) {
+  const quote = await loadKospiNightFuture(config);
+
+  if (!quote) return { saved: 0 };
+
+  await query(config, `
+    INSERT INTO kr_night_futures (observed_at, name, price, base_price, change_rate, volume)
+    VALUES ($1, $2, $3, $4, $5, $6)
+    ON CONFLICT (observed_at) DO NOTHING`,
+  [at.toISOString(), quote.name, quote.price, quote.basePrice, quote.changeRate, quote.volume]);
+
+  return { saved: 1 };
+}
 
 /**
  * 하이퍼리퀴드 시세 표본 -- 15분마다, 주말·밤 포함.

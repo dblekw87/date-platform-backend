@@ -37,7 +37,7 @@ import { sampleKisNews } from "./providers/kis-news.mjs";
 import { sampleKiwoomViewRank } from "./providers/kiwoom-view-rank.mjs";
 import { collectVenueInvestorFlow } from "./providers/kiwoom-investor-flow.mjs";
 import { collectNxtEligibility } from "./providers/kiwoom-nxt-list.mjs";
-import { sampleHyperliquid } from "./providers/hyperliquid.mjs";
+import { sampleHyperliquid, sampleKospiNightFuture } from "./providers/hyperliquid.mjs";
 import { runShadowTrades } from "./shadow/shadow-trades.mjs";
 import { notifySectorFollowers } from "./providers/sector-follower.mjs";
 import { notifyOffHighCloseBet } from "./providers/offhigh-close-bet.mjs";
@@ -1455,7 +1455,15 @@ const hyperliquidIntervalMs = 15 * 60_000;
 let hyperliquidSlot = null;
 let hyperliquidRunning = false;
 
-function startHyperliquid(config) {
+// 코스피200 야간선물(KRX 야간 18:00~익일 06:00)도 같은 칸에 찍습니다. 월~금 저녁에 열리고 화~토 새벽에 닫힙니다.
+function nightFutureOpen(minute, weekday) {
+  const evening = minute >= 18 * 60 && ["Mon", "Tue", "Wed", "Thu", "Fri"].includes(weekday);
+  const dawn = minute < 6 * 60 + 10 && ["Tue", "Wed", "Thu", "Fri", "Sat"].includes(weekday);
+
+  return evening || dawn;
+}
+
+function startHyperliquid(config, minute, weekday) {
   const slot = Math.floor(Date.now() / hyperliquidIntervalMs);
 
   if (hyperliquidRunning || hyperliquidSlot === slot) return;
@@ -1463,11 +1471,18 @@ function startHyperliquid(config) {
   hyperliquidSlot = slot;
   hyperliquidRunning = true;
 
-  sampleHyperliquid(config, { at: new Date(slot * hyperliquidIntervalMs) })
-    .catch((error) => console.warn("collector: hyperliquid sample failed", error instanceof Error ? error.message : error))
-    .finally(() => {
-      hyperliquidRunning = false;
-    });
+  const at = new Date(slot * hyperliquidIntervalMs);
+
+  Promise.allSettled([
+    sampleHyperliquid(config, { at })
+      .catch((error) => console.warn("collector: hyperliquid sample failed", error instanceof Error ? error.message : error)),
+    nightFutureOpen(minute, weekday)
+      ? sampleKospiNightFuture(config, { at })
+        .catch((error) => console.warn("collector: night future sample failed", error instanceof Error ? error.message : error))
+      : null
+  ]).finally(() => {
+    hyperliquidRunning = false;
+  });
 }
 
 // 07:35 -- NXT 프리(08:00) 전에 그날 NXT 거래 가능 종목을 받아 둡니다(providers/kiwoom-nxt-list.mjs).
@@ -1922,7 +1937,7 @@ export function startMarketCollector(config) {
 
     startVenueInvestorFlow(config, minute, weekend);
     startNxtList(config, minute, weekend);
-    startHyperliquid(config);
+    startHyperliquid(config, minute, weekday);
 
     if (!weekend && minute >= disclosureSweepMinute && disclosureSweepDay !== sessionDate("KR")) {
       disclosureSweepDay = sessionDate("KR");
