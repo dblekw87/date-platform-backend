@@ -49,6 +49,7 @@ import { notifyLimitUps, recordLimitUps } from "./providers/limit-up-alert.mjs";
 import { notifyPreMarketSurges } from "./providers/premarket-surge-alert.mjs";
 import { notifySangttaWatch } from "./providers/sangtta-watch.mjs";
 import { notifyKrListings } from "./providers/kr-listing-alert.mjs";
+import { notifyResearch, startResearchCollect } from "./providers/naver-research.mjs";
 import { notifyMarketBrief } from "./providers/market-brief-alert.mjs";
 import { notifyNewDelistNotices } from "./providers/us-delist-notice-alert.mjs";
 import { notifyMorningFeedback } from "./providers/morning-feedback.mjs";
@@ -2179,6 +2180,10 @@ export function startMarketCollector(config) {
     // 같은 07:30 창. 오늘 상장하는 종목이 있을 때만 한 통입니다(2026-09-21 사용자 요청).
     notifyKrListings(config, { minute: seoulMinute(new Date()).minute, url: config.publicSiteUrl })
       .catch((error) => console.warn("collector: kr listing alert failed", error instanceof Error ? error.message : error));
+    // 증권사 리포트(네이버 리서치) 06:00~19:00 20분마다 수집, 08:20 한 통(2026-12-14 사용자 요청).
+    startResearchCollect(config, seoulMinute(new Date()).minute);
+    notifyResearch(config, { minute: seoulMinute(new Date()).minute, url: config.publicSiteUrl })
+      .catch((error) => console.warn("collector: research alert failed", error instanceof Error ? error.message : error));
     // 07:35 한 통. 밤사이 테마 전체를 가리킨 기사를 테마별로(11/26 스페이스X → 우주주, 사용자 요청).
     notifyMorningThemes(config, { minute: seoulMinute(new Date()).minute, url: config.publicSiteUrl })
       .catch((error) => console.warn("collector: morning theme alert failed", error instanceof Error ? error.message : error));
