@@ -62,13 +62,15 @@ export async function loadLockedLimitUps(config, day) {
            max(u.market) AS market,
            max(s.theme) AS theme,
            max(u.market_cap)::float8 AS market_cap,
-           max(u.close_price)::float8 AS close_price,
+           max(u.close_price)::float8 AS universe_close,
+           bool_or(u.session_date = $1::date) AS universe_is_today,
+           max(s.change_rate)::float8 AS lock_rate,
            max(s.turnover)::float8 AS turnover,
            count(*)::int AS minutes,
            min(s.observed_at) AS locked_at
       FROM market_price_samples s
       LEFT JOIN LATERAL (
-        SELECT name, market, market_cap, close_price FROM kr_daily_universe
+        SELECT name, market, market_cap, close_price, session_date FROM kr_daily_universe
          WHERE symbol = s.symbol ORDER BY session_date DESC LIMIT 1
       ) u ON true
      WHERE s.market = 'KR' AND s.source LIKE 'kis:krx%' AND s.session_date = $1::date
@@ -78,11 +80,40 @@ export async function loadLockedLimitUps(config, day) {
      ORDER BY min(s.observed_at)`,
     [day, limitRate, newListingRate, minimumMinutes]);
 
-  return rows.map((row) => ({
+  return rows.map(({ lock_rate, universe_close, universe_is_today, ...row }) => ({
     ...row,
+    close_price: lockedPrice(universe_close, lock_rate, universe_is_today),
     size: sizeOf(row.market_cap),
     name: row.name ?? row.symbol
   }));
+}
+
+/*
+ * The universe row is yesterday's until the 15:50 collection, so its close is
+ * the prior close. Alerts printed it as the limit price: 쿠콘 2026-12-15 went
+ * out as "27,200원" while locked at 35,350. Samples carry only the rate, so the
+ * price is rebuilt from it and floored to the KRX tick, as the limit price is.
+ */
+const tickOf = (price) => {
+  if (price < 2000) return 1;
+  if (price < 5000) return 5;
+  if (price < 20000) return 10;
+  if (price < 50000) return 50;
+  if (price < 200000) return 100;
+  if (price < 500000) return 500;
+
+  return 1000;
+};
+
+export function lockedPrice(close, rate, closeIsToday) {
+  if (!(close > 0)) return null;
+  if (closeIsToday || !Number.isFinite(rate)) return close;
+  // A sampled +29.96% is the ±30% band after rounding; use the band itself.
+  const band = rate >= 29.5 && rate <= 30.5 ? 30 : rate;
+  const raw = close * (1 + band / 100);
+  const tick = tickOf(raw);
+
+  return Math.floor(raw / tick + 1e-6) * tick;
 }
 
 /**
