@@ -2,6 +2,7 @@ import { loadAlertSent, markAlertSent } from "./alert-sent.mjs";
 import { notify, notifyConfigured } from "./notify.mjs";
 import { query } from "../db/client.mjs";
 import { sessionDate } from "./market-session.mjs";
+import { eventWordsFor } from "./event-words.mjs";
 import { gistOf, translateToKorean } from "./translate.mjs";
 
 /**
@@ -124,9 +125,14 @@ async function itemLines(config, row) {
   const topics = row.topics.filter((topic) => topic !== "발언");
   const leader = row.source.startsWith("외국 정상 · ");
 
+  // 사건 이름이 국내 수혜 테마로 이어지는 발언(12/16 트럼프 알래스카 LNG → 강관). 매수 신호가 아니라 07:35 ⚡ 줄로 잇는 표시입니다.
+  const linked = eventWordsFor(`${row.title ?? ""} ${row.gist_ko ?? ""}`)
+    .map((entry) => `   → 국내 연결(${entry.label}): ${[entry.theme, ...entry.companions].map((theme) => theme.replace(/\([^)]*\)/g, "")).join(" · ")}`);
+
   return [
     `· ${speakerOf(row).label} ${at}${topics.length ? ` [${topics.join("/")}]` : ""}`,
     await koreanGist(config, row),
+    ...linked,
     ...(row.url && !leader ? [row.url] : [])
   ];
 }

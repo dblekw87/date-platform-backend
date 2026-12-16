@@ -1,3 +1,4 @@
+import { eventWords } from "./event-words.mjs";
 import { customThemeGroups } from "./custom-theme-groups.mjs";
 import { loadAlertSent, markAlertSent } from "./alert-sent.mjs";
 import { notify, notifyConfigured } from "./notify.mjs";
@@ -110,17 +111,6 @@ const themeAliases = {
   "양자암호/양자컴퓨팅": ["양자내성", "PQC"]
 };
 
-/*
- * 사건 이름 자체가 테마를 가리키는 말. 이 낱말이 든 제목은 사건 낱말(eventPattern) 없이도 사건 기사로
- * 셉니다. 2026-12-16 새벽 03:54부터 "트럼프, 한일 정상 앞에서 알래스카 LNG 투자 압박" 기사가 6건
- * 들어왔는데 '트럼프'는 사건 낱말이 아니고 제목에 '강관'도 없어 07:35에 안 떴고, 그날 KBI동양철관
- * 상한가·화성밸브 +20%. 알래스카 LNG의 몸통은 ~1,300km 가스관이라 강관입니다. 같은 그룹 KBI메탈은
- * 동 선재라 이름으로 고르면 틀립니다. 낱말 세기는 반증됐으니 사건 하나 → 테마 하나를 손으로만 늘립니다.
- */
-const eventWords = {
-  "강관업체(Steel pipe)": ["알래스카"]
-};
-
 export async function loadMorningThemes(config, { from, previous, to, usThemes = [] }) {
   const baselineFrom = new Date(from.getTime() - baselineNights * dayMs);
   const { rows: articles } = await query(config, `
@@ -214,15 +204,17 @@ export async function loadMorningThemes(config, { from, previous, to, usThemes =
       // 낱말 일부로도 걸려 '시스템'으로 냉각시스템, 예산 기사로 폐기물처리가 올라왔고(12/03 재현),
       // 반대로 '디지털자산법 공방'처럼 테마 이름 없이 쓴 스테이블코인 기사는 못 잡았습니다.
       const tokens = themeNameTokens(theme);
-      const words = eventWords[theme] ?? [];
+      const words = eventWords.filter((entry) => entry.theme === theme);
       const eventItems = tonightAll.filter((article) =>
         (eventPattern.test(article.headline) && tokens.some((token) => article.headline.includes(token)))
-        || words.some((word) => article.headline.includes(word)));
+        || words.some((entry) => entry.pattern.test(article.headline)));
       const usual = (baseline.get(theme) ?? 0) / baselineNights;
 
       /* 사건 제목 수를 평소 기사량으로도 나눠 같은 건수끼리 순서를 정합니다. 그냥 세면 기사가 원래
          하루 90건인 데이터센터가 '인허가' 두 건으로 늘 이깁니다. */
-      return { eventItems, eventScore: eventItems.length / (usual + 2), items: tonight.get(theme) ?? [], theme };
+      const companions = words.flatMap((entry) => entry.companions);
+
+      return { companions, eventItems, eventScore: eventItems.length / (usual + 2), items: tonight.get(theme) ?? [], theme };
     })
     .filter((item) => item.eventItems.length >= 1)
     .sort((a, b) => b.eventItems.length - a.eventItems.length || b.eventScore - a.eventScore)
@@ -242,11 +234,17 @@ export async function loadMorningThemes(config, { from, previous, to, usThemes =
       JOIN kr_daily_universe u ON u.symbol = m.symbol
        AND u.session_date = (SELECT max(session_date) FROM kr_daily_universe WHERE session_date <= $2::date)
      WHERE m.theme_name = ANY($1) AND coalesce(u.trade_halted, false) = false
-     ORDER BY u.turnover DESC NULLS LAST`, [picked.map((item) => item.theme), previous]);
+     ORDER BY u.turnover DESC NULLS LAST`, [picked.flatMap((item) => [item.theme, ...(item.companions ?? [])]), previous]);
 
   return picked.map((item) => ({
     ...item,
     baseline: (baseline.get(item.theme) ?? 0) / baselineNights,
+    // 같이 움직인 테마는 중소형 대표 셋만. LNG는 조선·가스공사 같은 대형이 거래대금 위를 차지하는데
+    // 12/16 움직인 건 디티에스 같은 소형이었습니다.
+    companions: (item.companions ?? []).map((theme) => ({
+      members: pickThemeMembers(members.filter((row) => row.theme_name === theme), { large: 0, total: 3 }).filter((row) => row.size !== "대형"),
+      theme
+    })),
     members: pickThemeMembers(members.filter((row) => row.theme_name === item.theme), { total: memberLimit })
   }));
 }
@@ -329,6 +327,10 @@ export function morningThemeMessage(day, themes, carried = []) {
 
     if (item.members.length) {
       lines.push(`   종목(어제 거래대금 순): ${themeMembersLine(item.members)}`);
+    }
+
+    for (const companion of item.companions ?? []) {
+      if (companion.members.length) lines.push(`   같이 묶인 ${companion.theme}: ${themeMembersLine(companion.members)}`);
     }
 
     lines.push("");
