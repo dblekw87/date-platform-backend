@@ -110,6 +110,17 @@ const themeAliases = {
   "양자암호/양자컴퓨팅": ["양자내성", "PQC"]
 };
 
+/*
+ * 사건 이름 자체가 테마를 가리키는 말. 이 낱말이 든 제목은 사건 낱말(eventPattern) 없이도 사건 기사로
+ * 셉니다. 2026-12-16 새벽 03:54부터 "트럼프, 한일 정상 앞에서 알래스카 LNG 투자 압박" 기사가 6건
+ * 들어왔는데 '트럼프'는 사건 낱말이 아니고 제목에 '강관'도 없어 07:35에 안 떴고, 그날 KBI동양철관
+ * 상한가·화성밸브 +20%. 알래스카 LNG의 몸통은 ~1,300km 가스관이라 강관입니다. 같은 그룹 KBI메탈은
+ * 동 선재라 이름으로 고르면 틀립니다. 낱말 세기는 반증됐으니 사건 하나 → 테마 하나를 손으로만 늘립니다.
+ */
+const eventWords = {
+  "강관업체(Steel pipe)": ["알래스카"]
+};
+
 export async function loadMorningThemes(config, { from, previous, to, usThemes = [] }) {
   const baselineFrom = new Date(from.getTime() - baselineNights * dayMs);
   const { rows: articles } = await query(config, `
@@ -203,9 +214,10 @@ export async function loadMorningThemes(config, { from, previous, to, usThemes =
       // 낱말 일부로도 걸려 '시스템'으로 냉각시스템, 예산 기사로 폐기물처리가 올라왔고(12/03 재현),
       // 반대로 '디지털자산법 공방'처럼 테마 이름 없이 쓴 스테이블코인 기사는 못 잡았습니다.
       const tokens = themeNameTokens(theme);
-      const eventItems = tokens.length
-        ? tonightAll.filter((article) => eventPattern.test(article.headline) && tokens.some((token) => article.headline.includes(token)))
-        : [];
+      const words = eventWords[theme] ?? [];
+      const eventItems = tonightAll.filter((article) =>
+        (eventPattern.test(article.headline) && tokens.some((token) => article.headline.includes(token)))
+        || words.some((word) => article.headline.includes(word)));
       const usual = (baseline.get(theme) ?? 0) / baselineNights;
 
       /* 사건 제목 수를 평소 기사량으로도 나눠 같은 건수끼리 순서를 정합니다. 그냥 세면 기사가 원래
