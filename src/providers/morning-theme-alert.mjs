@@ -1,4 +1,4 @@
-import { eventWords } from "./event-words.mjs";
+import { eventWords, matchesEvent } from "./event-words.mjs";
 import { customThemeGroups } from "./custom-theme-groups.mjs";
 import { loadAlertSent, markAlertSent } from "./alert-sent.mjs";
 import { notify, notifyConfigured } from "./notify.mjs";
@@ -207,7 +207,7 @@ export async function loadMorningThemes(config, { from, previous, to, usThemes =
       const words = eventWords.filter((entry) => entry.theme === theme);
       const eventItems = tonightAll.filter((article) =>
         (eventPattern.test(article.headline) && tokens.some((token) => article.headline.includes(token)))
-        || words.some((entry) => entry.pattern.test(article.headline)));
+        || words.some((entry) => matchesEvent(entry, article.headline)));
       const usual = (baseline.get(theme) ?? 0) / baselineNights;
 
       /* 사건 제목 수를 평소 기사량으로도 나눠 같은 건수끼리 순서를 정합니다. 그냥 세면 기사가 원래
