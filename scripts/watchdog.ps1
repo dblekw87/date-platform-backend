@@ -46,6 +46,27 @@ function Test-Database {
 
 # start-collector.ps1이 잡는 뮤텍스입니다. 잡을 수 있으면 아무도 백엔드를 띄우는
 # 중이 아닙니다 -- 곧바로 놓아서 start-collector 쪽이 잡게 둡니다.
+<#
+  start-collector.ps1을 부르고 그 프로세스 하나만 기다립니다.
+
+  예전에는 `& powershell.exe ... | Out-Null`로 불렀습니다. 그러면 자식 powershell의
+  stdout이 이 워치독으로 이어진 파이프가 되고, start-collector가 Start-Process로 띄운
+  node가 그 파이프 핸들을 물려받습니다. Out-Null은 파이프가 닫힐 때까지 기다리므로
+  start-collector가 끝나도 node가 살아 있는 한 영원히 돌아오지 않습니다.
+  2026-12-19 23:47 재기동 뒤 워치독이 그렇게 멈춰 프론트(:3000)를 안 띄웠습니다.
+  파이프 없이 띄우고 그 프로세스만 기다립니다(Start-Process -Wait는 PS 5.1에서
+  자손까지 기다리므로 쓰지 않습니다). 10분이 지나면 기다림을 접고 루프로 돌아갑니다.
+#>
+function Invoke-StartCollector {
+  $proc = Start-Process -FilePath "powershell.exe" -PassThru -WindowStyle Hidden -ArgumentList @(
+    "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
+    "-File", "`"$backend\scripts\start-collector.ps1`""
+  )
+  if (-not $proc.WaitForExit(600000)) {
+    Write-Line "start-collector still running after 10 min - moving on"
+  }
+}
+
 function Test-StartInProgress {
   $lock = New-Object System.Threading.Mutex($false, "Global\DateCollectorStart")
 
@@ -135,8 +156,7 @@ while ($true) {
 
     Write-Line "database down - starting docker through start-collector"
     $lastDatabaseStart = Get-Date
-    & powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass `
-      -File "$backend\scripts\start-collector.ps1" | Out-Null
+    Invoke-StartCollector
     Start-Sleep -Seconds 30
     continue
   }
@@ -159,8 +179,7 @@ while ($true) {
       Where-Object { $_.CommandLine -like "*src/server.mjs*" } |
       ForEach-Object { Stop-Process -Id $_.ProcessId -Force }
     Start-Sleep -Seconds 3
-    & powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass `
-      -File "$backend\scripts\start-collector.ps1" | Out-Null
+    Invoke-StartCollector
     Start-Sleep -Seconds 20
   }
 
